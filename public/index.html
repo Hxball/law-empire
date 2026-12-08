@@ -9,105 +9,169 @@
 </head>
 <body>
 
-  <div id="menu" class="screen">
+  <section id="menu" class="screen">
     <div class="menu-card">
       <div class="logo">⚖</div>
       <h1>LAW <span>EMPIRE</span></h1>
-      <p class="subtitle">Construye tu imperio jurídico</p>
+      <p>Construye tu imperio jurídico</p>
 
       <input id="playerName" maxlength="16"
-        placeholder="Nombre de tu abogado">
+        placeholder="Nombre del abogado">
 
-      <button id="createBtn">CREAR EMPRESA</button>
+      <h3>CREAR EMPRESA</h3>
 
-      <div class="separator">O ÚNETE A UNA EMPRESA</div>
+      <button id="sharedBtn">EMPRESA COMPARTIDA</button>
+      <button id="independentBtn" class="secondary">
+        EMPRESAS INDEPENDIENTES
+      </button>
+
+      <div class="separator">UNIRSE A UNA EMPRESA</div>
 
       <input id="roomCode" maxlength="5"
         placeholder="CÓDIGO DE EMPRESA">
 
-      <button id="joinBtn" class="secondary">
-        UNIRSE
-      </button>
+      <button id="joinBtn" class="secondary">UNIRSE</button>
 
       <p id="menuError"></p>
     </div>
-  </div>
+  </section>
 
-  <div id="game" class="hidden">
+  <section id="game" class="hidden">
 
     <header class="topbar">
       <div class="brand">⚖ LAW EMPIRE</div>
 
       <div class="stats">
-        <div class="stat">
-          <small>CAPITAL</small>
+        <div>
+          <small>DINERO</small>
           <strong id="money">5.000 €</strong>
         </div>
-
-        <div class="stat">
+        <div>
+          <small>REPUTACIÓN</small>
+          <strong id="reputation">0</strong>
+        </div>
+        <div>
           <small>DÍA</small>
           <strong id="day">1</strong>
         </div>
-
-        <div class="stat">
-          <small>ABOGADOS</small>
+        <div>
+          <small>EMPLEADOS</small>
           <strong id="employees">1</strong>
         </div>
       </div>
     </header>
 
-    <main class="game-layout">
+    <main class="layout">
 
       <aside class="sidebar">
-        <h3>MI EMPRESA</h3>
+        <h3>MI BUFETE</h3>
 
-        <div class="company-info">
-          <span>EMPRESA</span>
+        <div class="info-card">
+          <small>CÓDIGO DE EMPRESA</small>
           <strong id="companyCode">-----</strong>
         </div>
 
-        <div class="company-info">
-          <span>JUGADORES</span>
-          <strong id="playerList">-</strong>
+        <div class="info-card">
+          <small>MODALIDAD</small>
+          <strong id="companyMode">-----</strong>
         </div>
 
-        <div class="sidebar-section">
-          <h3>GESTIÓN</h3>
-          <button class="nav-button active">🏢 Oficina</button>
-          <button class="nav-button" disabled>👔 Empleados</button>
-          <button class="nav-button" disabled>📁 Clientes</button>
-          <button class="nav-button" disabled>💰 Finanzas</button>
-          <button class="nav-button" disabled>🏙 Expansión</button>
-        </div>
+        <h3 class="section-title">MENÚ</h3>
 
-        <div class="controls">
-          <small>CONTROLES</small>
-          <p>W A S D / Flechas</p>
-          <p>Moverse por la oficina</p>
+        <button class="nav-button active" id="mapBtn">
+          🏙 Ciudad
+        </button>
+        <button class="nav-button" id="officeBtn">
+          🏢 Mi bufete
+        </button>
+        <button class="nav-button" id="casesBtn">
+          📁 Expedientes
+        </button>
+        <button class="nav-button" id="staffBtn">
+          👔 Empleados
+        </button>
+
+        <div class="online-box">
+          <small>JUGADORES CONECTADOS</small>
+          <div id="playerList"></div>
         </div>
       </aside>
 
-      <section class="office-area">
-        <div class="office-header">
-          <div>
-            <h2>Mi primera oficina</h2>
-            <p>Tu imperio comienza aquí.</p>
+      <section class="content">
+
+        <div id="cityScreen">
+          <div class="heading">
+            <div>
+              <h2>Ciudad de Justicia</h2>
+              <p>Selecciona un edificio para entrar.</p>
+            </div>
+            <span class="online">● ONLINE</span>
           </div>
-          <span class="online">● ONLINE</span>
+
+          <div class="map-frame">
+            <canvas id="cityMap" width="1000" height="650"></canvas>
+          </div>
+
+          <div class="map-hint">
+            PULSA SOBRE LOS EDIFICIOS PARA EXPLORAR LA CIUDAD
+          </div>
         </div>
 
-        <div class="canvas-wrapper">
-          <canvas id="office" width="900" height="560"></canvas>
+        <div id="locationScreen" class="hidden">
+          <button id="backBtn" class="back-button">
+            ← Volver a la ciudad
+          </button>
+
+          <div class="location-panel">
+            <div id="locationIcon" class="location-icon">🏢</div>
+            <h2 id="locationTitle">Ubicación</h2>
+            <p id="locationDescription"></p>
+            <div id="locationActions"></div>
+          </div>
         </div>
 
-        <div class="bottom-info">
-          <span>PLANTA 1 · DESPACHO PRINCIPAL</span>
-          <span>LAW EMPIRE ©</span>
+        <div id="dialogScreen" class="hidden">
+          <div class="dialog-scene">
+            <div class="dialog-character" id="characterPortrait">👨‍💼</div>
+            <div class="dialog-box">
+              <strong id="characterName">Personaje</strong>
+              <p id="dialogText"></p>
+              <button id="nextDialogBtn">CONTINUAR →</button>
+            </div>
+          </div>
         </div>
+
+        <div id="officeScreen" class="hidden">
+          <h2>Mi bufete</h2>
+          <p>Tu centro de operaciones empresariales.</p>
+          <div class="feature-grid">
+            <div class="feature-card">🏢<h3>Instalaciones</h3><p>Próximamente</p></div>
+            <div class="feature-card">👔<h3>Personal</h3><p>Próximamente</p></div>
+            <div class="feature-card">💰<h3>Finanzas</h3><p>Próximamente</p></div>
+          </div>
+        </div>
+
+        <div id="casesScreen" class="hidden">
+          <h2>Expedientes</h2>
+          <p>Aquí aparecerán los asuntos de tus clientes.</p>
+          <div class="feature-card">
+            <h3>Sin expedientes activos</h3>
+            <p>Visita tu bufete para recibir nuevos clientes.</p>
+          </div>
+        </div>
+
+        <div id="staffScreen" class="hidden">
+          <h2>Empleados</h2>
+          <p>Administra el equipo de tu empresa.</p>
+          <div class="feature-card">
+            <h3>Contratación próximamente</h3>
+            <p>Podrás contratar abogados y asistentes.</p>
+          </div>
+        </div>
+
       </section>
-
     </main>
-  </div>
+  </section>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="client.js"></script>
