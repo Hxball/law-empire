@@ -1,51 +1,60 @@
 
 const socket = io();
 
-const menu = document.getElementById("menu");
-const game = document.getElementById("game");
-const errorText = document.getElementById("menuError");
+const $ = id => document.getElementById(id);
 
-const canvas = document.getElementById("office");
+let roomData = null;
+let myId = null;
+let currentDialog = [];
+let dialogIndex = 0;
+
+const canvas = $("cityMap");
 const ctx = canvas.getContext("2d");
 
-let myId = null;
-let roomData = null;
-let playerName = "Abogado";
+const buildings = [
+  { id: "firm", name: "BUFETE", icon: "⚖",
+    x: 115, y: 120, w: 175, h: 115, color: "#b78b54" },
+  { id: "court", name: "JUZGADOS", icon: "🏛",
+    x: 405, y: 80, w: 190, h: 125, color: "#b9a17c" },
+  { id: "police", name: "COMISARÍA", icon: "🚔",
+    x: 720, y: 120, w: 160, h: 115, color: "#6886a6" },
+  { id: "bank", name: "BANCO", icon: "🏦",
+    x: 115, y: 405, w: 175, h: 115, color: "#a7a27b" },
+  { id: "library", name: "BIBLIOTECA", icon: "📚",
+    x: 405, y: 405, w: 190, h: 115, color: "#77977d" },
+  { id: "business", name: "DISTRITO EMPRESARIAL", icon: "🏢",
+    x: 720, y: 405, w: 160, h: 115, color: "#9a7da6" }
+];
 
-const keys = {};
+function createRoom(mode) {
+  const name = $("playerName").value.trim() || "Abogado";
 
-document.getElementById("createBtn").onclick = () => {
-  playerName = document.getElementById("playerName").value.trim()
-    || "Abogado";
+  socket.emit("createRoom", { name, mode });
+}
 
-  socket.emit("createRoom", playerName);
-};
+$("sharedBtn").onclick = () => createRoom("shared");
+$("independentBtn").onclick = () => createRoom("independent");
 
-document.getElementById("joinBtn").onclick = () => {
-  playerName = document.getElementById("playerName").value.trim()
-    || "Abogado";
-
-  const code = document.getElementById("roomCode").value.trim();
-
+$("joinBtn").onclick = () => {
   socket.emit("joinRoom", {
-    name: playerName,
-    code
+    name: $("playerName").value.trim() || "Abogado",
+    code: $("roomCode").value
   });
 };
 
 socket.on("joined", data => {
   roomData = data.room;
-
   myId = socket.id;
 
-  menu.classList.add("hidden");
-  game.classList.remove("hidden");
+  $("menu").classList.add("hidden");
+  $("game").classList.remove("hidden");
 
-  document.getElementById("companyCode").textContent =
-    roomData.code;
+  $("companyCode").textContent = roomData.code;
+  $("companyMode").textContent =
+    roomData.mode === "shared" ? "Compartida" : "Independiente";
 
   updateInterface();
-  drawOffice();
+  drawCity();
 });
 
 socket.on("roomUpdate", data => {
@@ -54,233 +63,362 @@ socket.on("roomUpdate", data => {
 });
 
 socket.on("errorMessage", message => {
-  errorText.textContent = message;
+  $("menuError").textContent = message;
 });
 
 function updateInterface() {
   if (!roomData) return;
 
-  document.getElementById("money").textContent =
-    roomData.money.toLocaleString("es-ES") + " €";
+  const me = roomData.players.find(p => p.id === myId);
+  if (!me) return;
 
-  document.getElementById("day").textContent =
-    roomData.day;
+  const money = roomData.mode === "shared"
+    ? roomData.sharedMoney
+    : me.money;
 
-  document.getElementById("employees").textContent =
-    roomData.players.length;
+  $("money").textContent =
+    money.toLocaleString("es-ES") + " €";
 
-  document.getElementById("playerList").textContent =
-    roomData.players.map(p => p.name).join(", ");
+  $("reputation").textContent = me.reputation;
+  $("day").textContent = roomData.day;
+  $("employees").textContent = roomData.players.length;
 
-  drawOffice();
+  $("playerList").innerHTML = "";
+
+  roomData.players.forEach(p => {
+    const line = document.createElement("div");
+    line.textContent = "● " + p.name;
+    line.style.color = p.id === myId ? "#e8c47e" : "#cbd5e1";
+    $("playerList").appendChild(line);
+  });
 }
 
-// TECLADO
+// NAVEGACIÓN
 
-window.addEventListener("keydown", event => {
-  const key = event.key.toLowerCase();
+function showScreen(screenId) {
+  [
+    "cityScreen", "locationScreen", "dialogScreen",
+    "officeScreen", "casesScreen", "staffScreen"
+  ].forEach(id => $(id).classList.add("hidden"));
 
-  if (["w", "a", "s", "d", "arrowup",
-       "arrowdown", "arrowleft", "arrowright"].includes(key)) {
-    event.preventDefault();
-    keys[key] = true;
-  }
-});
-
-window.addEventListener("keyup", event => {
-  keys[event.key.toLowerCase()] = false;
-});
-
-function move() {
-  if (!roomData || !myId) return;
-
-  const player = roomData.players.find(p => p.id === myId);
-  if (!player) return;
-
-  let dx = 0;
-  let dy = 0;
-
-  if (keys["w"] || keys["arrowup"]) dy--;
-  if (keys["s"] || keys["arrowdown"]) dy++;
-  if (keys["a"] || keys["arrowleft"]) dx--;
-  if (keys["d"] || keys["arrowright"]) dx++;
-
-  if (dx === 0 && dy === 0) return;
-
-  const length = Math.hypot(dx, dy);
-
-  dx /= length;
-  dy /= length;
-
-  const x = player.x + dx * 3;
-  const y = player.y + dy * 3;
-
-  socket.emit("movePlayer", { x, y });
+  $(screenId).classList.remove("hidden");
 }
 
-setInterval(move, 35);
-
-// DIBUJO DE LA OFICINA
-
-function drawOffice() {
-  if (!ctx) return;
-
-  // Suelo
-  ctx.fillStyle = "#d8d2c3";
-  ctx.fillRect(0, 0, 900, 560);
-
-  // Baldosas
-  for (let x = 0; x < 900; x += 50) {
-    for (let y = 0; y < 560; y += 50) {
-      ctx.strokeStyle = "#c8c0af";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x, y, 50, 50);
-    }
-  }
-
-  // Paredes
-  ctx.fillStyle = "#4a5360";
-  ctx.fillRect(0, 0, 900, 25);
-  ctx.fillRect(0, 0, 25, 560);
-  ctx.fillRect(875, 0, 25, 560);
-  ctx.fillRect(0, 535, 900, 25);
-
-  // Ventanas
-  ctx.fillStyle = "#82b5c7";
-  ctx.fillRect(130, 25, 180, 12);
-  ctx.fillRect(370, 25, 180, 12);
-  ctx.fillRect(610, 25, 180, 12);
-
-  // Recepción
-  drawDesk(130, 115, 160, 65, "#80604b");
-  drawText("RECEPCIÓN", 210, 105, "#555", 13);
-
-  // Despachos
-  drawDesk(410, 125, 125, 65, "#8d6a4e");
-  drawDesk(655, 125, 125, 65, "#8d6a4e");
-
-  drawText("DESPACHO 01", 472, 115, "#555", 11);
-  drawText("DESPACHO 02", 717, 115, "#555", 11);
-
-  // Mesas centrales
-  drawDesk(280, 335, 145, 75, "#8d6a4e");
-  drawDesk(520, 335, 145, 75, "#8d6a4e");
-
-  drawText("ZONA DE TRABAJO", 455, 290, "#555", 14);
-
-  // Ordenadores
-  drawComputer(200, 125);
-  drawComputer(470, 135);
-  drawComputer(715, 135);
-  drawComputer(335, 345);
-  drawComputer(575, 345);
-
-  // Plantas
-  drawPlant(70, 70);
-  drawPlant(820, 70);
-  drawPlant(70, 470);
-  drawPlant(820, 470);
-
-  // Alfombra
-  ctx.fillStyle = "#a9a18f";
-  ctx.fillRect(365, 445, 170, 45);
-
-  drawText("LAW EMPIRE", 450, 473, "#fff", 14);
-
-  // Jugadores
-  if (roomData) {
-    roomData.players.forEach(player => {
-      drawPlayer(player);
-    });
-  }
+function setActive(buttonId) {
+  document.querySelectorAll(".nav-button").forEach(b =>
+    b.classList.remove("active")
+  );
+  $(buttonId).classList.add("active");
 }
 
-function drawDesk(x, y, w, h, color) {
-  ctx.fillStyle = "#0002";
-  ctx.fillRect(x + 5, y + 7, w, h);
+$("mapBtn").onclick = () => {
+  showScreen("cityScreen");
+  setActive("mapBtn");
+};
 
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, h);
+$("officeBtn").onclick = () => {
+  showScreen("officeScreen");
+  setActive("officeBtn");
+};
 
-  ctx.strokeStyle = "#594431";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(x, y, w, h);
+$("casesBtn").onclick = () => {
+  showScreen("casesScreen");
+  setActive("casesBtn");
+};
 
-  ctx.fillStyle = "#ffffff22";
-  ctx.fillRect(x + 5, y + 5, w - 10, 7);
-}
+$("staffBtn").onclick = () => {
+  showScreen("staffScreen");
+  setActive("staffBtn");
+};
 
-function drawComputer(x, y) {
-  ctx.fillStyle = "#252e3a";
-  ctx.fillRect(x - 15, y - 10, 30, 20);
+$("backBtn").onclick = () => {
+  showScreen("cityScreen");
+  setActive("mapBtn");
+};
 
-  ctx.fillStyle = "#74b4d5";
-  ctx.fillRect(x - 12, y - 7, 24, 13);
+// MAPA PIXEL ART
 
-  ctx.fillStyle = "#333";
-  ctx.fillRect(x - 3, y + 10, 6, 5);
-}
-
-function drawPlant(x, y) {
-  ctx.fillStyle = "#9c6846";
-  ctx.fillRect(x - 12, y + 12, 24, 18);
-
-  ctx.fillStyle = "#387d54";
-  ctx.beginPath();
-  ctx.arc(x, y + 5, 16, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#64a66d";
-  ctx.beginPath();
-  ctx.arc(x - 9, y - 3, 9, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawPlayer(player) {
-  // Sombra
-  ctx.fillStyle = "#0003";
-  ctx.beginPath();
-  ctx.ellipse(player.x, player.y + 13, 13, 6, 0, 0,
-    Math.PI * 2);
-  ctx.fill();
-
-  // Cuerpo
-  ctx.fillStyle = player.color;
-  ctx.beginPath();
-  ctx.arc(player.x, player.y, 13, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Cabeza
-  ctx.fillStyle = "#f0c49d";
-  ctx.beginPath();
-  ctx.arc(player.x, player.y - 5, 8, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Nombre
-  ctx.font = "bold 11px Arial";
+function pixelText(text, x, y, size = 15) {
+  ctx.font = `bold ${size}px monospace`;
   ctx.textAlign = "center";
-  ctx.fillStyle = "#222";
-  ctx.fillText(player.name, player.x, player.y - 24);
-
-  if (player.id === myId) {
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(player.x, player.y, 17, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-function drawText(text, x, y, color, size) {
-  ctx.fillStyle = color;
-  ctx.font = `bold ${size}px Arial`;
-  ctx.textAlign = "center";
+  ctx.fillStyle = "#182331";
   ctx.fillText(text, x, y);
 }
 
-function animate() {
-  if (roomData) drawOffice();
-  requestAnimationFrame(animate);
+function drawCity() {
+  ctx.fillStyle = "#668b65";
+  ctx.fillRect(0, 0, 1000, 650);
+
+  // Calles
+  ctx.fillStyle = "#555d66";
+  ctx.fillRect(0, 265, 1000, 95);
+  ctx.fillRect(325, 0, 90, 650);
+  ctx.fillRect(635, 0, 90, 650);
+
+  // Aceras
+  ctx.fillStyle = "#a9a99b";
+  ctx.fillRect(0, 255, 1000, 10);
+  ctx.fillRect(0, 360, 1000, 10);
+  ctx.fillRect(315, 0, 10, 650);
+  ctx.fillRect(415, 0, 10, 650);
+  ctx.fillRect(625, 0, 10, 650);
+  ctx.fillRect(725, 0, 10, 650);
+
+  // Marcas de carretera
+  ctx.fillStyle = "#e7d89e";
+  for (let x = 20; x < 980; x += 65) {
+    ctx.fillRect(x, 309, 35, 5);
+  }
+  for (let y = 15; y < 630; y += 65) {
+    ctx.fillRect(357, y, 5, 35);
+    ctx.fillRect(667, y, 5, 35);
+  }
+
+  // Parques
+  drawPark(40, 35);
+  drawPark(850, 35);
+  drawPark(40, 560);
+  drawPark(850, 560);
+
+  // Edificios
+  buildings.forEach(b => {
+    ctx.fillStyle = "#0005";
+    ctx.fillRect(b.x + 7, b.y + 8, b.w, b.h);
+
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+
+    ctx.fillStyle = "#e2d2b2";
+    ctx.fillRect(b.x, b.y, b.w, 12);
+
+    ctx.strokeStyle = "#263342";
+    ctx.lineWidth = 5;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+    // Ventanas
+    ctx.fillStyle = "#9bc5ce";
+    for (let x = b.x + 18; x < b.x + b.w - 15; x += 32) {
+      ctx.fillRect(x, b.y + 25, 16, 20);
+      ctx.fillRect(x, b.y + 57, 16, 20);
+    }
+
+    ctx.fillStyle = "#554335";
+    ctx.fillRect(b.x + b.w / 2 - 13, b.y + b.h - 34, 26, 34);
+
+    pixelText(b.name, b.x + b.w / 2, b.y + b.h + 20, 13);
+  });
+
+  // Árboles decorativos
+  for (let i = 0; i < 13; i++) {
+    drawTree(35 + i * 75, 235);
+    drawTree(35 + i * 75, 390);
+  }
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 20px monospace";
+  ctx.textAlign = "left";
+  ctx.fillText("CIUDAD DE JUSTICIA", 25, 30);
 }
 
-animate();
+function drawPark(x, y) {
+  ctx.fillStyle = "#4d774d";
+  ctx.fillRect(x, y, 95, 85);
+
+  drawTree(x + 25, y + 25);
+  drawTree(x + 70, y + 60);
+}
+
+function drawTree(x, y) {
+  ctx.fillStyle = "#654b38";
+  ctx.fillRect(x - 4, y, 9, 15);
+
+  ctx.fillStyle = "#28623d";
+  ctx.fillRect(x - 13, y - 12, 27, 24);
+
+  ctx.fillStyle = "#4d9957";
+  ctx.fillRect(x - 8, y - 17, 16, 12);
+}
+
+// DETECTAR EDIFICIOS
+
+canvas.addEventListener("click", event => {
+  const rect = canvas.getBoundingClientRect();
+
+  const x = (event.clientX - rect.left) *
+    canvas.width / rect.width;
+
+  const y = (event.clientY - rect.top) *
+    canvas.height / rect.height;
+
+  const building = buildings.find(b =>
+    x >= b.x && x <= b.x + b.w &&
+    y >= b.y && y <= b.y + b.h
+  );
+
+  if (building) openLocation(building.id);
+});
+
+// UBICACIONES
+
+const locations = {
+  firm: {
+    title: "Tu bufete",
+    icon: "⚖",
+    description: "Aquí construirás tu empresa jurídica.",
+    actions: [
+      ["Hablar con el recepcionista", "reception"],
+      ["Consultar clientes", "clients"],
+      ["Ver administración", "management"]
+    ]
+  },
+  court: {
+    title: "Palacio de Justicia",
+    icon: "🏛",
+    description: "Aquí se celebran los juicios de la ciudad.",
+    actions: [
+      ["Consultar agenda judicial", "court"],
+      ["Próximamente: entrar a un juicio", "locked"]
+    ]
+  },
+  police: {
+    title: "Comisaría",
+    icon: "🚔",
+    description: "Un lugar para obtener información sobre investigaciones.",
+    actions: [
+      ["Hablar con el inspector", "police"]
+    ]
+  },
+  bank: {
+    title: "Banco Central",
+    icon: "🏦",
+    description: "Consulta las finanzas de tu empresa.",
+    actions: [
+      ["Consultar cuenta bancaria", "bank"]
+    ]
+  },
+  library: {
+    title: "Biblioteca Jurídica",
+    icon: "📚",
+    description: "Consulta documentación y legislación.",
+    actions: [
+      ["Consultar archivos", "library"]
+    ]
+  },
+  business: {
+    title: "Distrito Empresarial",
+    icon: "🏢",
+    description: "Empresas importantes buscan representación legal.",
+    actions: [
+      ["Hablar con el empresario", "business"]
+    ]
+  }
+};
+
+function openLocation(id) {
+  const location = locations[id];
+
+  $("locationIcon").textContent = location.icon;
+  $("locationTitle").textContent = location.title;
+  $("locationDescription").textContent = location.description;
+
+  const actions = $("locationActions");
+  actions.innerHTML = "";
+
+  location.actions.forEach(([label, action]) => {
+    const button = document.createElement("button");
+    button.className = "action-button";
+    button.textContent = label;
+    button.onclick = () => handleAction(action);
+    actions.appendChild(button);
+  });
+
+  showScreen("locationScreen");
+}
+
+function handleAction(action) {
+  if (action === "locked") return;
+
+  if (action === "clients" || action === "management") {
+    showScreen(action === "clients" ? "casesScreen" : "officeScreen");
+    return;
+  }
+
+  if (action === "bank") {
+    startDialog("bank");
+    return;
+  }
+
+  startDialog(action);
+}
+
+// DIÁLOGOS
+
+const dialogues = {
+  reception: [
+    ["👨‍💼", "MARTÍN", "¡Buenos días, abogado! Tenemos un nuevo cliente esperando."],
+    ["👨‍💼", "MARTÍN", "Se llama Daniel Torres. Quiere contratar nuestros servicios."],
+    ["👨‍💼", "MARTÍN", "¿Desea que prepare una reunión con él?"]
+  ],
+
+  clients: [
+    ["👨‍💼", "MARTÍN", "Todavía no tenemos clientes registrados."],
+    ["👨‍💼", "MARTÍN", "Pronto podremos aceptar nuevos casos."]
+  ],
+
+  court: [
+    ["👩‍⚖️", "FUNCIONARIA", "Bienvenido al Palacio de Justicia."],
+    ["👩‍⚖️", "FUNCIONARIA", "Aquí se tramitan los expedientes y se celebran los juicios."]
+  ],
+
+  police: [
+    ["🕵️", "INSPECTOR", "Buenos días. ¿En qué puedo ayudarle?"],
+    ["🕵️", "INSPECTOR", "Si representa a un cliente, necesitará solicitar acceso a la información correspondiente."]
+  ],
+
+  bank: [
+    ["👨‍💼", "DIRECTOR DEL BANCO", "Bienvenido a nuestro banco."],
+    ["👨‍💼", "DIRECTOR DEL BANCO", "Su empresa dispone de una cuenta inicial de 5.000 euros."]
+  ],
+
+  library: [
+    ["📚", "BIBLIOTECARIA", "Bienvenido a la Biblioteca Jurídica."],
+    ["📚", "BIBLIOTECARIA", "Disponemos de una amplia colección de leyes y documentos."]
+  ],
+
+  business: [
+    ["🤵", "EMPRESARIO", "Me han hablado de su nuevo bufete."],
+    ["🤵", "EMPRESARIO", "Quizá algún día podamos trabajar juntos."]
+  ]
+};
+
+function startDialog(type) {
+  currentDialog = dialogues[type] || [];
+  dialogIndex = 0;
+
+  showScreen("dialogScreen");
+  showDialogLine();
+}
+
+function showDialogLine() {
+  const line = currentDialog[dialogIndex];
+
+  if (!line) {
+    showScreen("cityScreen");
+    return;
+  }
+
+  $("characterPortrait").textContent = line[0];
+  $("characterName").textContent = line[1];
+  $("dialogText").textContent = line[2];
+
+  $("nextDialogBtn").textContent =
+    dialogIndex === currentDialog.length - 1
+      ? "FINALIZAR"
+      : "CONTINUAR →";
+}
+
+$("nextDialogBtn").onclick = () => {
+  dialogIndex++;
+  showDialogLine();
+};
+
