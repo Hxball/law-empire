@@ -13,57 +13,52 @@ const rooms = new Map();
 
 function makeCode() {
   let code;
-
   do {
     code = Math.random().toString(36)
       .substring(2, 7).toUpperCase();
   } while (rooms.has(code));
-
   return code;
 }
 
-function getRoomData(room) {
+function roomData(room) {
   return {
     code: room.code,
-    money: room.money,
+    mode: room.mode,
+    sharedMoney: room.sharedMoney,
     day: room.day,
-    players: room.players.map(player => ({
-      id: player.id,
-      name: player.name,
-      x: player.x,
-      y: player.y,
-      color: player.color
+    players: room.players.map(p => ({
+      id: p.id,
+      name: p.name,
+      money: p.money,
+      reputation: p.reputation
     }))
   };
 }
 
-function updateRoom(room) {
-  io.to(room.code).emit("roomUpdate", getRoomData(room));
-}
-
-function createPlayer(socket, name) {
-  return {
-    id: socket.id,
-    name: String(name || "Abogado").slice(0, 16),
-    x: 450 + Math.random() * 40,
-    y: 280 + Math.random() * 40,
-    color: ["#4287f5", "#e7a43c", "#45b982",
-            "#c16be8", "#ed6680", "#35b9c9"][
-              Math.floor(Math.random() * 6)
-            ]
-  };
+function update(room) {
+  io.to(room.code).emit("roomUpdate", roomData(room));
 }
 
 io.on("connection", socket => {
 
-  socket.on("createRoom", name => {
+  socket.on("createRoom", data => {
+    if (socket.data.roomCode) return;
+
     const code = makeCode();
+
+    const player = {
+      id: socket.id,
+      name: String(data.name || "Abogado").slice(0, 16),
+      money: 5000,
+      reputation: 0
+    };
 
     const room = {
       code,
-      money: 5000,
+      mode: data.mode === "shared" ? "shared" : "independent",
+      sharedMoney: 5000,
       day: 1,
-      players: [createPlayer(socket, name)]
+      players: [player]
     };
 
     rooms.set(code, room);
@@ -71,20 +66,21 @@ io.on("connection", socket => {
     socket.data.roomCode = code;
 
     socket.emit("joined", {
-      room: getRoomData(room),
+      room: roomData(room),
       host: true
     });
 
-    updateRoom(room);
+    update(room);
   });
 
-  socket.on("joinRoom", ({ code, name }) => {
-    code = String(code || "").toUpperCase().trim();
+  socket.on("joinRoom", data => {
+    if (socket.data.roomCode) return;
 
+    const code = String(data.code || "").toUpperCase().trim();
     const room = rooms.get(code);
 
     if (!room) {
-      socket.emit("errorMessage", "Esa empresa no existe.");
+      socket.emit("errorMessage", "No existe esa empresa.");
       return;
     }
 
@@ -93,38 +89,22 @@ io.on("connection", socket => {
       return;
     }
 
-    if (socket.data.roomCode) return;
-
-    room.players.push(createPlayer(socket, name));
+    room.players.push({
+      id: socket.id,
+      name: String(data.name || "Abogado").slice(0, 16),
+      money: 5000,
+      reputation: 0
+    });
 
     socket.join(code);
     socket.data.roomCode = code;
 
     socket.emit("joined", {
-      room: getRoomData(room),
+      room: roomData(room),
       host: false
     });
 
-    updateRoom(room);
-  });
-
-  socket.on("movePlayer", ({ x, y }) => {
-    const code = socket.data.roomCode;
-    const room = rooms.get(code);
-
-    if (!room) return;
-
-    const player = room.players.find(
-      p => p.id === socket.id
-    );
-
-    if (!player) return;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-
-    player.x = Math.max(35, Math.min(865, x));
-    player.y = Math.max(35, Math.min(525, y));
-
-    updateRoom(room);
+    update(room);
   });
 
   socket.on("disconnect", () => {
@@ -140,7 +120,7 @@ io.on("connection", socket => {
     if (room.players.length === 0) {
       rooms.delete(code);
     } else {
-      updateRoom(room);
+      update(room);
     }
   });
 
@@ -149,5 +129,5 @@ io.on("connection", socket => {
 const PORT = process.env.PORT || 3000;
 
 server.listen(PORT, () => {
-  console.log("LAW EMPIRE iniciado en puerto " + PORT);
+  console.log("LAW EMPIRE funcionando en puerto " + PORT);
 });
