@@ -1,0 +1,116 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LAW EMPIRE</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div id="menu" class="screen">
+    <div class="menu-card">
+      <div class="logo">⚖</div>
+      <h1>LAW <span>EMPIRE</span></h1>
+      <p class="subtitle">Construye tu imperio jurídico</p>
+
+      <input id="playerName" maxlength="16"
+        placeholder="Nombre de tu abogado">
+
+      <button id="createBtn">CREAR EMPRESA</button>
+
+      <div class="separator">O ÚNETE A UNA EMPRESA</div>
+
+      <input id="roomCode" maxlength="5"
+        placeholder="CÓDIGO DE EMPRESA">
+
+      <button id="joinBtn" class="secondary">
+        UNIRSE
+      </button>
+
+      <p id="menuError"></p>
+    </div>
+  </div>
+
+  <div id="game" class="hidden">
+
+    <header class="topbar">
+      <div class="brand">⚖ LAW EMPIRE</div>
+
+      <div class="stats">
+        <div class="stat">
+          <small>CAPITAL</small>
+          <strong id="money">5.000 €</strong>
+        </div>
+
+        <div class="stat">
+          <small>DÍA</small>
+          <strong id="day">1</strong>
+        </div>
+
+        <div class="stat">
+          <small>ABOGADOS</small>
+          <strong id="employees">1</strong>
+        </div>
+      </div>
+    </header>
+
+    <main class="game-layout">
+
+      <aside class="sidebar">
+        <h3>MI EMPRESA</h3>
+
+        <div class="company-info">
+          <span>EMPRESA</span>
+          <strong id="companyCode">-----</strong>
+        </div>
+
+        <div class="company-info">
+          <span>JUGADORES</span>
+          <strong id="playerList">-</strong>
+        </div>
+
+        <div class="sidebar-section">
+          <h3>GESTIÓN</h3>
+          <button class="nav-button active">🏢 Oficina</button>
+          <button class="nav-button" disabled>👔 Empleados</button>
+          <button class="nav-button" disabled>📁 Clientes</button>
+          <button class="nav-button" disabled>💰 Finanzas</button>
+          <button class="nav-button" disabled>🏙 Expansión</button>
+        </div>
+
+        <div class="controls">
+          <small>CONTROLES</small>
+          <p>W A S D / Flechas</p>
+          <p>Moverse por la oficina</p>
+        </div>
+      </aside>
+
+      <section class="office-area">
+        <div class="office-header">
+          <div>
+            <h2>Mi primera oficina</h2>
+            <p>Tu imperio comienza aquí.</p>
+          </div>
+          <span class="online">● ONLINE</span>
+        </div>
+
+        <div class="canvas-wrapper">
+          <canvas id="office" width="900" height="560"></canvas>
+        </div>
+
+        <div class="bottom-info">
+          <span>PLANTA 1 · DESPACHO PRINCIPAL</span>
+          <span>LAW EMPIRE ©</span>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+
+</body>
+</html>
