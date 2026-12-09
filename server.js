@@ -1,3 +1,4 @@
+
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
@@ -178,8 +179,7 @@ function makeRoom(name, mode) {
     activity: [],
     day: 1,
     minutes: 0,
-    lastClientAt: Date.now(),
-    createdAt: Date.now()
+    lastClientAt: Date.now()
   };
 
   room.clients.push(makeClient());
@@ -238,12 +238,17 @@ function closeDay(room) {
   room.cases.forEach(c => {
     if (c.status === "delegated" && c.delegatedDays > 0) {
       c.delegatedDays--;
+
       if (c.delegatedDays <= 0) {
         c.status = "won";
         c.result = "El abogado encargado ha resuelto el caso satisfactoriamente.";
         room.company.money += c.reward;
         room.company.reputation += 5;
         room.company.wins++;
+
+        const lawyer = room.employees.find(e => e.name === c.lawyerName);
+        if (lawyer) lawyer.busy = false;
+
         addActivity(room, `El abogado ${c.lawyerName} ha ganado: ${c.title}.`);
       }
     }
@@ -279,10 +284,12 @@ io.on("connection", socket => {
   socket.on("createRoom", data => {
     const room = makeRoom(data?.name, data?.mode);
     rooms.set(room.id, room);
+
     room.players.push({
       id: socket.id,
       name: data?.playerName || "Abogado"
     });
+
     socket.join(room.id);
     socket.emit("joined", { roomId: room.id });
     emitRoom(room);
@@ -290,10 +297,12 @@ io.on("connection", socket => {
 
   socket.on("joinRoom", data => {
     const room = rooms.get(String(data?.roomId || "").toUpperCase());
+
     if (!room) {
       socket.emit("errorMessage", "No existe esa sala.");
       return;
     }
+
     if (room.players.length >= 6) {
       socket.emit("errorMessage", "La sala está llena.");
       return;
@@ -303,6 +312,7 @@ io.on("connection", socket => {
       id: socket.id,
       name: data?.playerName || "Abogado"
     });
+
     socket.join(room.id);
     socket.emit("joined", { roomId: room.id });
     addActivity(room, `${data?.playerName || "Un jugador"} se ha unido al bufete.`);
@@ -322,16 +332,16 @@ io.on("connection", socket => {
     if (!client) return;
 
     const required = client.estimatedHours * 60;
+
     if (room.minutes + required > 1440) {
       socket.emit("errorMessage", "No queda tiempo suficiente para aceptar este caso hoy.");
       return;
     }
 
-    if (room.company.money < 0) return;
-
     room.clients = room.clients.filter(c => c.id !== clientId);
 
     const c = client.template;
+
     room.cases.unshift({
       id: id(),
       title: c.title,
@@ -367,6 +377,7 @@ io.on("connection", socket => {
   socket.on("rejectClient", clientId => {
     const room = getRoom(socket);
     if (!room) return;
+
     room.clients = room.clients.filter(c => c.id !== clientId);
     addActivity(room, "Se ha rechazado una solicitud de cliente.");
     emitRoom(room);
@@ -393,9 +404,13 @@ io.on("connection", socket => {
         run() {
           c.investigated = true;
           c.progress += 25;
+
           c.availableEvidence.forEach(e => {
-            if (!c.evidence.some(old => old.id === e.id)) c.evidence.push(e);
+            if (!c.evidence.some(old => old.id === e.id)) {
+              c.evidence.push(e);
+            }
           });
+
           return "Has investigado el caso y encontrado nuevas pruebas. Revisa la carpeta de evidencias.";
         }
       },
@@ -413,6 +428,7 @@ io.on("connection", socket => {
           if (!c.interviewed || !c.investigated || !c.witnessQuestioned) {
             return "Todavía no tienes suficiente información. Entrevista al cliente, investiga y habla con el testigo.";
           }
+
           c.prepared = true;
           c.progress = Math.min(95, c.progress + 20);
           return "Has preparado tu estrategia. Ya puedes acudir al juicio.";
@@ -429,8 +445,10 @@ io.on("connection", socket => {
     }
 
     const message = action.run();
+
     spendTime(room, action.cost);
     c.timeSpent += action.cost;
+
     addActivity(room, message);
     socket.emit("actionMessage", message);
     emitRoom(room);
@@ -442,10 +460,12 @@ io.on("connection", socket => {
 
     const c = findCase(room, caseId);
     if (!c || c.status !== "active") return;
+
     if (!c.prepared) {
       socket.emit("errorMessage", "Primero tienes que preparar el juicio.");
       return;
     }
+
     if (room.minutes + 180 > 1440) {
       socket.emit("errorMessage", "No queda tiempo suficiente para celebrar el juicio.");
       return;
@@ -453,11 +473,13 @@ io.on("connection", socket => {
 
     spendTime(room, 180);
     c.timeSpent += 180;
+
     c.trial = {
       round: 0,
       score: 0,
       finished: false
     };
+
     c.status = "trial";
     addActivity(room, `Ha comenzado el juicio de ${c.title}.`);
     emitRoom(room);
@@ -468,11 +490,12 @@ io.on("connection", socket => {
     if (!room) return;
 
     const c = findCase(room, data?.caseId);
-    if (!c || c.status !== "trial" || !c.trial) return;
 
+    if (!c || c.status !== "trial" || !c.trial) return;
     if (c.trial.finished) return;
 
     const correct = data?.evidenceId === c.witness.correctEvidence;
+
     c.trial.finished = true;
 
     if (correct) {
@@ -496,12 +519,14 @@ io.on("connection", socket => {
     if (!c || c.status !== "active") return;
 
     const lawyers = room.employees.filter(e => e.role === "Abogado");
+
     if (lawyers.length === 0) {
       socket.emit("errorMessage", "Necesitas contratar primero a un abogado.");
       return;
     }
 
     const lawyer = lawyers.find(e => !e.busy);
+
     if (!lawyer) {
       socket.emit("errorMessage", "Todos tus abogados están ocupados.");
       return;
@@ -511,6 +536,7 @@ io.on("connection", socket => {
     c.status = "delegated";
     c.lawyerName = lawyer.name;
     c.delegatedDays = Math.max(1, Math.ceil(c.duration / 8));
+
     addActivity(room, `${lawyer.name} se ha encargado del expediente: ${c.title}.`);
     emitRoom(room);
   });
@@ -540,7 +566,16 @@ io.on("connection", socket => {
     }
 
     room.company.money -= cost;
-    const names = ["Clara Torres", "Mateo Ruiz", "Sofía Martín", "Hugo Navarro", "Irene Vega", "Lucas Gil"];
+
+    const names = [
+      "Clara Torres",
+      "Mateo Ruiz",
+      "Sofía Martín",
+      "Hugo Navarro",
+      "Irene Vega",
+      "Lucas Gil"
+    ];
+
     const employee = {
       id: id(),
       name: names[Math.floor(Math.random() * names.length)],
@@ -550,6 +585,7 @@ io.on("connection", socket => {
     };
 
     room.employees.push(employee);
+
     addActivity(room, `Has contratado a ${employee.name} como ${role}.`);
     emitRoom(room);
   });
@@ -557,6 +593,7 @@ io.on("connection", socket => {
   socket.on("nextDay", () => {
     const room = getRoom(socket);
     if (!room) return;
+
     closeDay(room);
     emitRoom(room);
   });
@@ -564,14 +601,17 @@ io.on("connection", socket => {
   socket.on("disconnect", () => {
     const room = getRoom(socket);
     if (!room) return;
+
     room.players = room.players.filter(p => p.id !== socket.id);
     emitRoom(room);
-    if (room.players.length === 0) rooms.delete(room.id);
+
+    if (room.players.length === 0) {
+      rooms.delete(room.id);
+    }
   });
 });
 
-// El reloj avanza un minuto del juego por cada segundo real.
-// Un día completo del juego dura 24 minutos reales.
+// Un segundo real equivale a un minuto de juego.
 setInterval(() => {
   for (const room of rooms.values()) {
     room.minutes++;
@@ -580,17 +620,23 @@ setInterval(() => {
       closeDay(room);
     }
 
-    // Los clientes nuevos llegan periódicamente.
-    if (Date.now() - room.lastClientAt >= 60000 && room.clients.length < 5) {
+    if (
+      Date.now() - room.lastClientAt >= 60000 &&
+      room.clients.length < 5
+    ) {
       room.clients.push(makeClient());
       room.lastClientAt = Date.now();
       addActivity(room, "Ha llegado una nueva solicitud de cliente.");
     }
 
-    // Sueldos diarios.
     if (room.minutes === 1) {
-      const salaries = room.employees.reduce((sum, e) => sum + e.salary, 0);
+      const salaries = room.employees.reduce(
+        (sum, employee) => sum + employee.salary,
+        0
+      );
+
       room.company.money -= salaries;
+
       if (salaries > 0) {
         addActivity(room, `Se han pagado ${salaries} créditos en salarios.`);
       }
