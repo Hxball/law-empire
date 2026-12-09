@@ -5,229 +5,160 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>LAW EMPIRE</title>
-
   <link rel="stylesheet" href="style.css">
-
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
-
 <body>
-  <div id="toast" class="toast"></div>
 
-  <section id="welcome" class="welcome screen">
+  <section id="welcome" class="welcome">
     <div class="welcome-card">
-      <div class="logo-mark">⚖</div>
-      <p class="eyebrow">CONSTRUYE TU IMPERIO JURÍDICO</p>
+      <div class="welcome-icon">⚖</div>
+      <p class="eyebrow">SIMULADOR DE BUFETES</p>
       <h1>LAW <span>EMPIRE</span></h1>
+      <p>Construye tu despacho. Defiende a tus clientes. Gana tus juicios.</p>
 
-      <p class="muted">
-        Empieza con un pequeño despacho.
-        Conviértelo en el bufete más prestigioso de la ciudad.
-      </p>
+      <label>Nombre del abogado</label>
+      <input id="playerName" maxlength="18" value="Abogado" placeholder="Tu nombre">
 
-      <label>
-        Nombre del abogado
-        <input id="playerName" maxlength="18" placeholder="Tu nombre" value="Abogado">
-      </label>
-
-      <div class="choice-grid">
-        <button class="primary" id="createShared">
-          Crear empresa compartida
-        </button>
-
-        <button class="secondary" id="createIndependent">
-          Crear empresas independientes
-        </button>
-      </div>
+      <button id="createShared" class="gold-button">Crear bufete compartido</button>
+      <button id="createIndependent" class="dark-button">Crear bufete independiente</button>
 
       <div class="join-row">
-        <input id="roomCode" maxlength="5" placeholder="CÓDIGO DE EMPRESA">
-        <button id="joinRoom" class="secondary">Unirse</button>
+        <input id="roomCode" maxlength="5" placeholder="CÓDIGO">
+        <button id="joinRoom" class="dark-button">Unirse</button>
       </div>
-
-      <p class="tiny">Hasta 6 jugadores por sala · Multijugador online</p>
+      <small>Multijugador · Hasta 6 jugadores</small>
     </div>
   </section>
 
   <main id="game" class="game hidden">
-    <header class="topbar">
-      <div class="brand">
-        <span>⚖</span> LAW EMPIRE
+
+    <header class="status-strip">
+      <div class="briefcase-brand">
+        <span>⚖</span>
+        <div><b>LAW EMPIRE</b><small>LEGAL MANAGEMENT SYSTEM</small></div>
       </div>
 
-      <div class="resources">
-        <div><small>DINERO</small><b id="money">5.000 €</b></div>
-        <div><small>REPUTACIÓN</small><b id="reputation">0</b></div>
-        <div><small>DÍA</small><b id="day">1</b></div>
-        <div><small>EMPLEADOS</small><b id="employeeCount">1</b></div>
+      <div class="status-item">
+        <small>HORA</small>
+        <strong id="clock">00:00</strong>
+        <small id="day">DÍA 1</small>
       </div>
 
-      <button id="leave" class="leave">Salir</button>
+      <div class="status-item">
+        <small>DINERO</small>
+        <strong id="money">5.000 €</strong>
+      </div>
+
+      <div class="status-item">
+        <small>REPUTACIÓN</small>
+        <strong id="reputation">0</strong>
+      </div>
+
+      <div class="status-item">
+        <small>EMPLEADOS</small>
+        <strong id="employeeCount">1</strong>
+      </div>
+
+      <div class="status-item firm-name">
+        <small>BUFETE</small>
+        <strong id="firmName">LAW EMPIRE</strong>
+      </div>
+
+      <button id="leave" class="exit-button">Salir</button>
     </header>
 
-    <div class="layout">
-      <aside class="sidebar">
-        <div class="company-box">
-          <small>MI BUFETE</small>
-          <strong id="companyCode">-----</strong>
-          <span id="companyMode">---</span>
-        </div>
+    <section class="briefcase">
 
-        <nav>
-          <button class="nav active" data-view="city">🏙 <span>Ciudad</span></button>
-          <button class="nav" data-view="office">🏢 <span>Mi bufete</span></button>
-          <button class="nav" data-view="cases">📁 <span>Expedientes</span><i id="caseBadge">0</i></button>
-          <button class="nav" data-view="staff">👔 <span>Empleados</span></button>
-          <button class="nav" data-view="log">📜 <span>Actividad</span></button>
+      <div class="briefcase-handle"></div>
+
+      <div class="case-interior">
+
+        <nav class="folder-rail">
+          <div class="rail-title">ARCHIVOS</div>
+
+          <button class="folder-tab selected" data-section="clients">
+            <span class="folder-symbol">♟</span>
+            <b>CLIENTES</b>
+          </button>
+
+          <button class="folder-tab" data-section="city">
+            <span class="folder-symbol">▦</span>
+            <b>CIUDAD</b>
+          </button>
+
+          <button class="folder-tab" data-section="office">
+            <span class="folder-symbol">▣</span>
+            <b>BUFETE</b>
+          </button>
+
+          <button class="folder-tab" data-section="staff">
+            <span class="folder-symbol">♙</span>
+            <b>EMPLEADOS</b>
+          </button>
+
+          <button class="folder-tab" data-section="cases">
+            <span class="folder-symbol">▤</span>
+            <b>EXPEDIENTES</b>
+          </button>
+
+          <div class="rail-bottom">
+            <small>SALA</small>
+            <strong id="companyCode">-----</strong>
+            <small id="companyMode">---</small>
+          </div>
         </nav>
 
-        <div class="online-box">
-          <small>JUGADORES CONECTADOS</small>
-          <div id="players"></div>
-        </div>
-
-        <div class="sidebar-foot">
-          LAW EMPIRE <span>v2.0</span>
-        </div>
-      </aside>
-
-      <section class="main-area">
-
-        <section id="view-city" class="view active">
-          <div class="section-heading">
+        <section class="document-area">
+          <div class="document-heading">
             <div>
-              <p class="eyebrow">DISTRITO CENTRAL</p>
-              <h2>Ciudad de Justicia</h2>
-              <p class="muted">Selecciona un edificio para visitar sus instalaciones.</p>
+              <small id="sectionEyebrow">RECEPCIÓN</small>
+              <h1 id="sectionTitle">Clientes</h1>
             </div>
-
-            <button id="advanceDay" class="secondary small">
-              ⏩ Avanzar día
-            </button>
+            <span class="document-stamp">LAW EMPIRE</span>
           </div>
 
-          <div class="city-map">
-            <div class="road road-h"></div>
-            <div class="road road-v"></div>
-
-            <div class="park">
-              <span>PARQUE CENTRAL</span>🌳 🌳 🌳
-            </div>
-
-            <button class="building courthouse" data-location="juzgados">
-              <span>🏛️</span>
-              <b>JUZGADOS</b>
-              <small>Juicios y vistas</small>
-            </button>
-
-            <button class="building office-building" data-location="bufete">
-              <span>🏢</span>
-              <b>TU BUFETE</b>
-              <small>Clientes y gestión</small>
-            </button>
-
-            <button class="building police" data-location="comisaria">
-              <span>🚓</span>
-              <b>COMISARÍA</b>
-              <small>Registros e informes</small>
-            </button>
-
-            <button class="building bank" data-location="banco">
-              <span>🏦</span>
-              <b>BANCO</b>
-              <small>Financiación</small>
-            </button>
-
-            <button class="building library" data-location="biblioteca">
-              <span>📚</span>
-              <b>BIBLIOTECA</b>
-              <small>Archivos y documentos</small>
-            </button>
-
-            <button class="building business" data-location="distrito">
-              <span>🏙️</span>
-              <b>DISTRITO EMPRESARIAL</b>
-              <small>Contactos comerciales</small>
-            </button>
-
-            <div class="map-label">
-              CIUDAD DE JUSTICIA · DISTRITO 01
-            </div>
-          </div>
-
-          <div class="bottom-grid">
-            <div class="panel">
-              <div class="panel-title">
-                <h3>Recepción</h3>
-                <span class="live-dot">● EN DIRECTO</span>
-              </div>
-              <div id="clientPreview" class="client-preview"></div>
-            </div>
-
-            <div class="panel">
-              <div class="panel-title">
-                <h3>Resumen del bufete</h3>
-              </div>
-              <div class="quick-stats" id="quickStats"></div>
-            </div>
-          </div>
+          <div id="workspace" class="workspace"></div>
         </section>
 
-        <section id="view-office" class="view">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">CENTRO DE OPERACIONES</p>
-              <h2>Mi bufete</h2>
-              <p class="muted">Administra las instalaciones y las finanzas de tu empresa.</p>
-            </div>
+        <aside class="action-area">
+          <div class="action-heading">
+            <small>HERRAMIENTAS</small>
+            <h2>Acciones</h2>
           </div>
-          <div class="office-grid" id="officeContent"></div>
-        </section>
 
-        <section id="view-cases" class="view">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">ÁREA JURÍDICA</p>
-              <h2>Expedientes</h2>
-              <p class="muted">Investiga, asigna personal y prepara tus juicios.</p>
-            </div>
+          <div id="actionPanel" class="action-panel">
+            <p class="action-empty">Selecciona un documento para ver las acciones disponibles.</p>
           </div>
-          <div id="casesContent" class="stack"></div>
-        </section>
 
-        <section id="view-staff" class="view">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">RECURSOS HUMANOS</p>
-              <h2>Empleados</h2>
-              <p class="muted">Forma un equipo capaz de resolver los casos más difíciles.</p>
-            </div>
+          <div class="action-footer">
+            <button id="advanceDay" class="dark-button">Finalizar jornada</button>
+            <small>LAW EMPIRE · SISTEMA JURÍDICO</small>
           </div>
-          <div id="staffContent" class="staff-layout"></div>
-        </section>
+        </aside>
 
-        <section id="view-log" class="view">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">REGISTRO DE EMPRESA</p>
-              <h2>Actividad reciente</h2>
-              <p class="muted">Todo lo que sucede en tu bufete.</p>
-            </div>
-          </div>
-          <div id="logContent" class="panel stack"></div>
-        </section>
+      </div>
 
-      </section>
-    </div>
+      <div class="briefcase-front">
+        <span>LAW EMPIRE</span>
+        <span class="briefcase-lock">▣</span>
+      </div>
+    </section>
+
+    <footer class="bottom-status">
+      <span id="currentLocation">RECEPCIÓN DEL BUFETE</span>
+      <span id="statusMessage">Sistema preparado.</span>
+      <span id="playerList"></span>
+    </footer>
   </main>
 
   <div id="modal" class="modal hidden">
     <div class="modal-card">
-      <button id="closeModal" class="modal-close">✕</button>
+      <button id="closeModal" class="modal-close">×</button>
       <div id="modalContent"></div>
     </div>
   </div>
+
+  <div id="toast" class="toast"></div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="courtroom.js"></script>
