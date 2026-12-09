@@ -1,424 +1,390 @@
-
 const socket = io();
+
+let gameState = null;
+let selectedClient = null;
 
 const $ = id => document.getElementById(id);
 
-let roomData = null;
-let myId = null;
-let currentDialog = [];
-let dialogIndex = 0;
-
-const canvas = $("cityMap");
-const ctx = canvas.getContext("2d");
-
-const buildings = [
-  { id: "firm", name: "BUFETE", icon: "⚖",
-    x: 115, y: 120, w: 175, h: 115, color: "#b78b54" },
-  { id: "court", name: "JUZGADOS", icon: "🏛",
-    x: 405, y: 80, w: 190, h: 125, color: "#b9a17c" },
-  { id: "police", name: "COMISARÍA", icon: "🚔",
-    x: 720, y: 120, w: 160, h: 115, color: "#6886a6" },
-  { id: "bank", name: "BANCO", icon: "🏦",
-    x: 115, y: 405, w: 175, h: 115, color: "#a7a27b" },
-  { id: "library", name: "BIBLIOTECA", icon: "📚",
-    x: 405, y: 405, w: 190, h: 115, color: "#77977d" },
-  { id: "business", name: "DISTRITO EMPRESARIAL", icon: "🏢",
-    x: 720, y: 405, w: 160, h: 115, color: "#9a7da6" }
-];
-
 function createRoom(mode) {
   const name = $("playerName").value.trim() || "Abogado";
-
-  socket.emit("createRoom", { name, mode });
+  socket.emit("createRoom", { mode, name });
 }
 
-$("sharedBtn").onclick = () => createRoom("shared");
-$("independentBtn").onclick = () => createRoom("independent");
+function joinRoom() {
+  const name = $("playerName").value.trim() || "Abogado";
+  const code = $("roomCode").value.trim();
 
-$("joinBtn").onclick = () => {
-  socket.emit("joinRoom", {
-    name: $("playerName").value.trim() || "Abogado",
-    code: $("roomCode").value
-  });
-};
+  if (!code) {
+    showToast("Escribe un código de empresa.");
+    return;
+  }
 
-socket.on("joined", data => {
-  roomData = data.room;
-  myId = socket.id;
+  socket.emit("joinRoom", { code, name });
+}
 
+socket.on("roomCreated", data => {
+  $("roomCodeLabel").textContent = data.code;
+});
+
+socket.on("gameState", state => {
+  gameState = state;
   $("menu").classList.add("hidden");
   $("game").classList.remove("hidden");
-
-  $("companyCode").textContent = roomData.code;
-  $("companyMode").textContent =
-    roomData.mode === "shared" ? "Compartida" : "Independiente";
-
-  updateInterface();
-  drawCity();
+  renderGame();
 });
 
-socket.on("roomUpdate", data => {
-  roomData = data;
-  updateInterface();
-});
-
-socket.on("errorMessage", message => {
+socket.on("gameError", message => {
+  showToast(message);
   $("menuError").textContent = message;
 });
 
-function updateInterface() {
-  if (!roomData) return;
+function renderGame() {
+  if (!gameState) return;
 
-  const me = roomData.players.find(p => p.id === myId);
-  if (!me) return;
+  const company = gameState.company;
 
-  const money = roomData.mode === "shared"
-    ? roomData.sharedMoney
-    : me.money;
+  $("money").textContent = company.money.toLocaleString("es-ES");
+  $("reputation").textContent = company.reputation;
+  $("day").textContent = gameState.day;
+  $("employeeCount").textContent = company.employees.length;
+  $("roomCodeLabel").textContent = gameState.code;
+  $("roomMode").textContent =
+    gameState.mode === "shared" ? "Bufete compartido" : "Bufetes independientes";
 
-  $("money").textContent =
-    money.toLocaleString("es-ES") + " €";
+  $("playersList").innerHTML = gameState.players.map(player => `
+    <div class="player-entry">
+      <span class="online-dot"></span>
+      ${escapeHTML(player.name)}
+      ${player.id === gameState.playerId ? "<small>(Tú)</small>" : ""}
+    </div>
+  `).join("");
 
-  $("reputation").textContent = me.reputation;
-  $("day").textContent = roomData.day;
-  $("employees").textContent = roomData.players.length;
+  renderClients();
+  renderCases();
+  renderStaff();
+  renderOffice();
+  renderLog();
+}
 
-  $("playerList").innerHTML = "";
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[character]);
+}
 
-  roomData.players.forEach(p => {
-    const line = document.createElement("div");
-    line.textContent = "● " + p.name;
-    line.style.color = p.id === myId ? "#e8c47e" : "#cbd5e1";
-    $("playerList").appendChild(line);
+function showPage(page) {
+  document.querySelectorAll(".page").forEach(element => {
+    element.classList.add("hidden");
   });
+
+  const selected = $("page-" + page);
+  if (selected) selected.classList.remove("hidden");
 }
 
-// NAVEGACIÓN
+function showToast(message) {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.classList.remove("hidden");
 
-function showScreen(screenId) {
-  [
-    "cityScreen", "locationScreen", "dialogScreen",
-    "officeScreen", "casesScreen", "staffScreen"
-  ].forEach(id => $(id).classList.add("hidden"));
-
-  $(screenId).classList.remove("hidden");
+  clearTimeout(showToast.timeout);
+  showToast.timeout = setTimeout(() => {
+    toast.classList.add("hidden");
+  }, 3000);
 }
 
-function setActive(buttonId) {
-  document.querySelectorAll(".nav-button").forEach(b =>
-    b.classList.remove("active")
-  );
-  $(buttonId).classList.add("active");
-}
+function renderClients() {
+  const clients = gameState.company.clients;
 
-$("mapBtn").onclick = () => {
-  showScreen("cityScreen");
-  setActive("mapBtn");
-};
-
-$("officeBtn").onclick = () => {
-  showScreen("officeScreen");
-  setActive("officeBtn");
-};
-
-$("casesBtn").onclick = () => {
-  showScreen("casesScreen");
-  setActive("casesBtn");
-};
-
-$("staffBtn").onclick = () => {
-  showScreen("staffScreen");
-  setActive("staffBtn");
-};
-
-$("backBtn").onclick = () => {
-  showScreen("cityScreen");
-  setActive("mapBtn");
-};
-
-// MAPA PIXEL ART
-
-function pixelText(text, x, y, size = 15) {
-  ctx.font = `bold ${size}px monospace`;
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#182331";
-  ctx.fillText(text, x, y);
-}
-
-function drawCity() {
-  ctx.fillStyle = "#668b65";
-  ctx.fillRect(0, 0, 1000, 650);
-
-  // Calles
-  ctx.fillStyle = "#555d66";
-  ctx.fillRect(0, 265, 1000, 95);
-  ctx.fillRect(325, 0, 90, 650);
-  ctx.fillRect(635, 0, 90, 650);
-
-  // Aceras
-  ctx.fillStyle = "#a9a99b";
-  ctx.fillRect(0, 255, 1000, 10);
-  ctx.fillRect(0, 360, 1000, 10);
-  ctx.fillRect(315, 0, 10, 650);
-  ctx.fillRect(415, 0, 10, 650);
-  ctx.fillRect(625, 0, 10, 650);
-  ctx.fillRect(725, 0, 10, 650);
-
-  // Marcas de carretera
-  ctx.fillStyle = "#e7d89e";
-  for (let x = 20; x < 980; x += 65) {
-    ctx.fillRect(x, 309, 35, 5);
-  }
-  for (let y = 15; y < 630; y += 65) {
-    ctx.fillRect(357, y, 5, 35);
-    ctx.fillRect(667, y, 5, 35);
+  if (!clients.length) {
+    $("clientsList").innerHTML = `
+      <div class="empty-state">
+        <span>📭</span>
+        <h3>No hay clientes esperando</h3>
+        <p>Los nuevos clientes irán llegando automáticamente.</p>
+      </div>
+    `;
+    return;
   }
 
-  // Parques
-  drawPark(40, 35);
-  drawPark(850, 35);
-  drawPark(40, 560);
-  drawPark(850, 560);
+  $("clientsList").innerHTML = clients.map(client => `
+    <article class="game-card">
+      <div class="card-top">
+        <span class="tag">${escapeHTML(client.type)}</span>
+        <span class="price">${client.fee.toLocaleString("es-ES")} €</span>
+      </div>
+      <h3>${escapeHTML(client.name)}</h3>
+      <p>${escapeHTML(client.story)}</p>
+      <div class="card-meta">
+        Dificultad: ${"★".repeat(client.difficulty)}
+        · Plazo: ${client.deadline} días
+      </div>
+      <button onclick="openClient('${client.id}')">Entrevistar cliente</button>
+    </article>
+  `).join("");
+}
 
-  // Edificios
-  buildings.forEach(b => {
-    ctx.fillStyle = "#0005";
-    ctx.fillRect(b.x + 7, b.y + 8, b.w, b.h);
+function openClient(clientId) {
+  const client = gameState.company.clients.find(c => c.id === clientId);
+  if (!client) return;
 
-    ctx.fillStyle = b.color;
-    ctx.fillRect(b.x, b.y, b.w, b.h);
+  selectedClient = client;
 
-    ctx.fillStyle = "#e2d2b2";
-    ctx.fillRect(b.x, b.y, b.w, 12);
+  $("dialogName").textContent = client.name;
+  $("dialogStory").textContent = `"${client.story}"`;
+  $("dialogDetails").innerHTML = `
+    <p><strong>Especialidad:</strong> ${escapeHTML(client.type)}</p>
+    <p><strong>Honorarios:</strong> ${client.fee.toLocaleString("es-ES")} €</p>
+    <p><strong>Dificultad:</strong> ${client.difficulty}/3</p>
+    <p><strong>Plazo estimado:</strong> ${client.deadline} días</p>
+  `;
 
-    ctx.strokeStyle = "#263342";
-    ctx.lineWidth = 5;
-    ctx.strokeRect(b.x, b.y, b.w, b.h);
+  $("acceptButton").onclick = () => {
+    socket.emit("acceptClient", { clientId: client.id });
+    closeDialog();
+    showPage("cases");
+  };
 
-    // Ventanas
-    ctx.fillStyle = "#9bc5ce";
-    for (let x = b.x + 18; x < b.x + b.w - 15; x += 32) {
-      ctx.fillRect(x, b.y + 25, 16, 20);
-      ctx.fillRect(x, b.y + 57, 16, 20);
+  $("rejectButton").onclick = () => {
+    socket.emit("rejectClient", { clientId: client.id });
+    closeDialog();
+  };
+
+  $("dialog").classList.remove("hidden");
+}
+
+function closeDialog() {
+  $("dialog").classList.add("hidden");
+}
+
+function renderCases() {
+  const cases = gameState.company.cases;
+
+  if (!cases.length) {
+    $("casesList").innerHTML = `
+      <div class="empty-state">
+        <span>📁</span>
+        <h3>Tu archivo está vacío</h3>
+        <p>Acepta un cliente para abrir tu primer expediente.</p>
+      </div>
+    `;
+    return;
+  }
+
+  $("casesList").innerHTML = cases.map(currentCase => {
+    const evidence = currentCase.evidence || [];
+    const found = evidence.filter(e => e.found).length;
+    const employee = gameState.company.employees.find(
+      e => e.id === currentCase.assignedEmployee
+    );
+
+    let actions = "";
+
+    if (currentCase.status === "Investigación") {
+      actions = evidence.map(item => `
+        <button class="secondary action-button"
+          ${item.found ? "disabled" : ""}
+          onclick="investigate('${currentCase.id}', '${item.id}')">
+          ${item.found ? "✓ " : "🔎 "}
+          ${escapeHTML(item.name)}
+        </button>
+      `).join("");
+    } else if (currentCase.status === "Listo para juicio") {
+      actions = `
+        <div class="assign-row">
+          <select id="assign-${currentCase.id}">
+            <option value="">Asignar abogado</option>
+            ${gameState.company.employees.map(e => `
+              <option value="${e.id}" ${e.id === currentCase.assignedEmployee ? "selected" : ""}>
+                ${escapeHTML(e.name)}
+              </option>
+            `).join("")}
+          </select>
+          <button class="secondary" onclick="assignEmployee('${currentCase.id}')">Asignar</button>
+        </div>
+        <button onclick="holdTrial('${currentCase.id}')">Celebrar juicio</button>
+      `;
+    } else {
+      actions = `<div class="result-label">${escapeHTML(currentCase.result || "Finalizado")}</div>`;
     }
 
-    ctx.fillStyle = "#554335";
-    ctx.fillRect(b.x + b.w / 2 - 13, b.y + b.h - 34, 26, 34);
-
-    pixelText(b.name, b.x + b.w / 2, b.y + b.h + 20, 13);
-  });
-
-  // Árboles decorativos
-  for (let i = 0; i < 13; i++) {
-    drawTree(35 + i * 75, 235);
-    drawTree(35 + i * 75, 390);
-  }
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 20px monospace";
-  ctx.textAlign = "left";
-  ctx.fillText("CIUDAD DE JUSTICIA", 25, 30);
+    return `
+      <article class="game-card">
+        <div class="card-top">
+          <span class="tag">${escapeHTML(currentCase.type)}</span>
+          <span class="status">${escapeHTML(currentCase.status)}</span>
+        </div>
+        <h3>${escapeHTML(currentCase.clientName)}</h3>
+        <p>${escapeHTML(currentCase.story)}</p>
+        <div class="card-meta">
+          Pruebas: ${found}/${evidence.length}
+          · Días restantes: ${currentCase.daysLeft}
+          · Honorarios: ${currentCase.fee.toLocaleString("es-ES")} €
+        </div>
+        ${employee ? `<p class="assigned">Abogado asignado: ${escapeHTML(employee.name)}</p>` : ""}
+        <div class="card-actions">${actions}</div>
+      </article>
+    `;
+  }).join("");
 }
 
-function drawPark(x, y) {
-  ctx.fillStyle = "#4d774d";
-  ctx.fillRect(x, y, 95, 85);
-
-  drawTree(x + 25, y + 25);
-  drawTree(x + 70, y + 60);
+function investigate(caseId, evidenceId) {
+  socket.emit("investigateCase", { caseId, evidenceId });
 }
 
-function drawTree(x, y) {
-  ctx.fillStyle = "#654b38";
-  ctx.fillRect(x - 4, y, 9, 15);
+function assignEmployee(caseId) {
+  const employeeId = $("assign-" + caseId).value;
 
-  ctx.fillStyle = "#28623d";
-  ctx.fillRect(x - 13, y - 12, 27, 24);
-
-  ctx.fillStyle = "#4d9957";
-  ctx.fillRect(x - 8, y - 17, 16, 12);
-}
-
-// DETECTAR EDIFICIOS
-
-canvas.addEventListener("click", event => {
-  const rect = canvas.getBoundingClientRect();
-
-  const x = (event.clientX - rect.left) *
-    canvas.width / rect.width;
-
-  const y = (event.clientY - rect.top) *
-    canvas.height / rect.height;
-
-  const building = buildings.find(b =>
-    x >= b.x && x <= b.x + b.w &&
-    y >= b.y && y <= b.y + b.h
-  );
-
-  if (building) openLocation(building.id);
-});
-
-// UBICACIONES
-
-const locations = {
-  firm: {
-    title: "Tu bufete",
-    icon: "⚖",
-    description: "Aquí construirás tu empresa jurídica.",
-    actions: [
-      ["Hablar con el recepcionista", "reception"],
-      ["Consultar clientes", "clients"],
-      ["Ver administración", "management"]
-    ]
-  },
-  court: {
-    title: "Palacio de Justicia",
-    icon: "🏛",
-    description: "Aquí se celebran los juicios de la ciudad.",
-    actions: [
-      ["Consultar agenda judicial", "court"],
-      ["Próximamente: entrar a un juicio", "locked"]
-    ]
-  },
-  police: {
-    title: "Comisaría",
-    icon: "🚔",
-    description: "Un lugar para obtener información sobre investigaciones.",
-    actions: [
-      ["Hablar con el inspector", "police"]
-    ]
-  },
-  bank: {
-    title: "Banco Central",
-    icon: "🏦",
-    description: "Consulta las finanzas de tu empresa.",
-    actions: [
-      ["Consultar cuenta bancaria", "bank"]
-    ]
-  },
-  library: {
-    title: "Biblioteca Jurídica",
-    icon: "📚",
-    description: "Consulta documentación y legislación.",
-    actions: [
-      ["Consultar archivos", "library"]
-    ]
-  },
-  business: {
-    title: "Distrito Empresarial",
-    icon: "🏢",
-    description: "Empresas importantes buscan representación legal.",
-    actions: [
-      ["Hablar con el empresario", "business"]
-    ]
-  }
-};
-
-function openLocation(id) {
-  const location = locations[id];
-
-  $("locationIcon").textContent = location.icon;
-  $("locationTitle").textContent = location.title;
-  $("locationDescription").textContent = location.description;
-
-  const actions = $("locationActions");
-  actions.innerHTML = "";
-
-  location.actions.forEach(([label, action]) => {
-    const button = document.createElement("button");
-    button.className = "action-button";
-    button.textContent = label;
-    button.onclick = () => handleAction(action);
-    actions.appendChild(button);
-  });
-
-  showScreen("locationScreen");
-}
-
-function handleAction(action) {
-  if (action === "locked") return;
-
-  if (action === "clients" || action === "management") {
-    showScreen(action === "clients" ? "casesScreen" : "officeScreen");
+  if (!employeeId) {
+    showToast("Selecciona un empleado.");
     return;
   }
 
-  if (action === "bank") {
-    startDialog("bank");
-    return;
+  socket.emit("assignEmployee", { caseId, employeeId });
+}
+
+function holdTrial(caseId) {
+  if (confirm("¿Quieres celebrar este juicio?")) {
+    socket.emit("holdTrial", { caseId });
   }
-
-  startDialog(action);
 }
 
-// DIÁLOGOS
+function renderStaff() {
+  const employees = gameState.company.employees;
 
-const dialogues = {
-  reception: [
-    ["👨‍💼", "MARTÍN", "¡Buenos días, abogado! Tenemos un nuevo cliente esperando."],
-    ["👨‍💼", "MARTÍN", "Se llama Daniel Torres. Quiere contratar nuestros servicios."],
-    ["👨‍💼", "MARTÍN", "¿Desea que prepare una reunión con él?"]
-  ],
+  $("staffList").innerHTML = employees.length
+    ? employees.map(employee => `
+      <article class="game-card employee-card">
+        <div class="employee-avatar">👔</div>
+        <div>
+          <h3>${escapeHTML(employee.name)}</h3>
+          <p>${escapeHTML(employee.role)}</p>
+          <div class="card-meta">
+            Nivel ${employee.level} · ${employee.salary} €/día
+          </div>
+        </div>
+      </article>
+    `).join("")
+    : `<div class="empty-state"><span>👥</span><h3>Tu equipo está vacío</h3><p>Contrata a tu primer empleado.</p></div>`;
 
-  clients: [
-    ["👨‍💼", "MARTÍN", "Todavía no tenemos clientes registrados."],
-    ["👨‍💼", "MARTÍN", "Pronto podremos aceptar nuevos casos."]
-  ],
+  const offers = gameState.employeeOffers || [];
 
-  court: [
-    ["👩‍⚖️", "FUNCIONARIA", "Bienvenido al Palacio de Justicia."],
-    ["👩‍⚖️", "FUNCIONARIA", "Aquí se tramitan los expedientes y se celebran los juicios."]
-  ],
-
-  police: [
-    ["🕵️", "INSPECTOR", "Buenos días. ¿En qué puedo ayudarle?"],
-    ["🕵️", "INSPECTOR", "Si representa a un cliente, necesitará solicitar acceso a la información correspondiente."]
-  ],
-
-  bank: [
-    ["👨‍💼", "DIRECTOR DEL BANCO", "Bienvenido a nuestro banco."],
-    ["👨‍💼", "DIRECTOR DEL BANCO", "Su empresa dispone de una cuenta inicial de 5.000 euros."]
-  ],
-
-  library: [
-    ["📚", "BIBLIOTECARIA", "Bienvenido a la Biblioteca Jurídica."],
-    ["📚", "BIBLIOTECARIA", "Disponemos de una amplia colección de leyes y documentos."]
-  ],
-
-  business: [
-    ["🤵", "EMPRESARIO", "Me han hablado de su nuevo bufete."],
-    ["🤵", "EMPRESARIO", "Quizá algún día podamos trabajar juntos."]
-  ]
-};
-
-function startDialog(type) {
-  currentDialog = dialogues[type] || [];
-  dialogIndex = 0;
-
-  showScreen("dialogScreen");
-  showDialogLine();
+  $("employeeOffers").innerHTML = offers.length
+    ? offers.map(employee => `
+      <article class="game-card">
+        <span class="tag">${escapeHTML(employee.role)}</span>
+        <h3>${escapeHTML(employee.name)}</h3>
+        <p>${employee.description || "Especialista jurídico."}</p>
+        <div class="card-meta">
+          Nivel ${employee.level} · Salario ${employee.salary} €/día
+        </div>
+        <button onclick="hireEmployee('${escapeHTML(employee.name)}')">
+          Contratar · ${employee.salary * 2} €
+        </button>
+      </article>
+    `).join("")
+    : `<p>No hay nuevas contrataciones disponibles.</p>`;
 }
 
-function showDialogLine() {
-  const line = currentDialog[dialogIndex];
+function hireEmployee(name) {
+  socket.emit("hireEmployee", { name });
+}
 
-  if (!line) {
-    showScreen("cityScreen");
-    return;
+function renderOffice() {
+  const company = gameState.company;
+  const cost = company.officeLevel * 2500;
+  const capacity = company.officeLevel * 3;
+
+  $("officeInfo").innerHTML = `
+    <div class="office-banner">🏢</div>
+    <h3>Bufete de nivel ${company.officeLevel}</h3>
+    <p>Tu oficina puede albergar ${capacity} empleados.</p>
+    <p>Empleados actuales: ${company.employees.length}/${capacity}</p>
+    <p>Reputación: ${company.reputation}</p>
+    <p>Dinero disponible: ${company.money.toLocaleString("es-ES")} €</p>
+    <button onclick="upgradeOffice()">Ampliar oficina · ${cost.toLocaleString("es-ES")} €</button>
+  `;
+}
+
+function upgradeOffice() {
+  socket.emit("upgradeOffice");
+}
+
+function renderLog() {
+  $("activityList").innerHTML = gameState.company.log.length
+    ? gameState.company.log.map(message => `
+      <div class="log-entry">📌 ${escapeHTML(message)}</div>
+    `).join("")
+    : "Todavía no hay actividad.";
+}
+
+function advanceDay() {
+  if (confirm("¿Quieres avanzar al siguiente día? Se pagarán los salarios y avanzarán los plazos.")) {
+    socket.emit("advanceDay");
   }
-
-  $("characterPortrait").textContent = line[0];
-  $("characterName").textContent = line[1];
-  $("dialogText").textContent = line[2];
-
-  $("nextDialogBtn").textContent =
-    dialogIndex === currentDialog.length - 1
-      ? "FINALIZAR"
-      : "CONTINUAR →";
 }
 
-$("nextDialogBtn").onclick = () => {
-  dialogIndex++;
-  showDialogLine();
-};
+function showLocation(location) {
+  const locations = {
+    bufete: {
+      title: "Tu bufete",
+      text: "Gestiona clientes, empleados, expedientes y finanzas.",
+      button: "Abrir bufete",
+      action: () => showPage("office")
+    },
+    juzgados: {
+      title: "Palacio de Justicia",
+      text: "Aquí se celebran los juicios de tus expedientes preparados.",
+      button: "Ver expedientes",
+      action: () => showPage("cases")
+    },
+    comisaria: {
+      title: "Comisaría",
+      text: "Consulta información y organiza investigaciones relacionadas con tus casos.",
+      button: "Investigar casos",
+      action: () => showPage("cases")
+    },
+    banco: {
+      title: "Banco Central",
+      text: "Consulta las finanzas y el estado económico de tu bufete.",
+      button: "Ver finanzas",
+      action: () => showPage("office")
+    },
+    biblioteca: {
+      title: "Biblioteca Jurídica",
+      text: "Revisa las pruebas documentales de tus expedientes.",
+      button: "Ver expedientes",
+      action: () => showPage("cases")
+    },
+    empresas: {
+      title: "Distrito Empresarial",
+      text: "Una zona llena de posibles clientes y oportunidades de negocio.",
+      button: "Ver clientes",
+      action: () => showPage("clients")
+    }
+  };
 
+  const place = locations[location];
+  if (!place) return;
+
+  $("locationPanel").innerHTML = `
+    <p class="eyebrow">UBICACIÓN SELECCIONADA</p>
+    <h3>${place.title}</h3>
+    <p>${place.text}</p>
+    <button id="locationAction">${place.button}</button>
+  `;
+
+  $("locationAction").onclick = place.action;
+}
+
+function copyRoomCode() {
+  const code = gameState?.code;
+  if (!code) return;
+
+  navigator.clipboard.writeText(code)
+    .then(() => showToast("Código copiado."))
+    .catch(() => showToast("No se pudo copiar el código."));
+}
