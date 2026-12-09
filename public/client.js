@@ -1,390 +1,411 @@
 const socket = io();
 
-let gameState = null;
-let selectedClient = null;
+let game = null;
+let selectedCaseId = null;
+let roomId = null;
 
 const $ = id => document.getElementById(id);
 
-function createRoom(mode) {
-  const name = $("playerName").value.trim() || "Abogado";
-  socket.emit("createRoom", { mode, name });
+function notify(message) {
+  const box = $("notification");
+  box.textContent = message;
+  box.classList.add("show");
+  setTimeout(() => box.classList.remove("show"), 3500);
 }
 
-function joinRoom() {
-  const name = $("playerName").value.trim() || "Abogado";
-  const code = $("roomCode").value.trim();
+socket.on("connect", () => {
+  if (roomId) socket.emit("requestState");
+});
+
+socket.on("joined", data => {
+  roomId = data.roomId;
+  $("roomCode").textContent = roomId;
+  $("connectionScreen").classList.add("hidden");
+  $("gameScreen").classList.remove("hidden");
+});
+
+socket.on("state", state => {
+  game = state;
+  if (!selectedCaseId && state.cases.length) {
+    selectedCaseId = state.cases[0].id;
+  }
+  render();
+});
+
+socket.on("errorMessage", notify);
+socket.on("actionMessage", notify);
+
+$("createButton").addEventListener("click", () => {
+  const playerName = $("playerName").value.trim() || "Abogado";
+  const companyName = $("companyName").value.trim() || "Bufete Legal";
+  const mode = $("companyMode").value;
+
+  socket.emit("createRoom", { playerName, name: companyName, mode });
+});
+
+$("joinButton").addEventListener("click", () => {
+  const playerName = $("playerName").value.trim() || "Abogado";
+  const code = $("joinCode").value.trim().toUpperCase();
 
   if (!code) {
-    showToast("Escribe un código de empresa.");
+    notify("Escribe el código de la sala.");
     return;
   }
 
-  socket.emit("joinRoom", { code, name });
+  socket.emit("joinRoom", { playerName, roomId: code });
+});
+
+function money(value) {
+  return new Intl.NumberFormat("es-ES", {
+    style: "currency",
+    currency: "EUR",
+    maximumFractionDigits: 0
+  }).format(value);
 }
 
-socket.on("roomCreated", data => {
-  $("roomCodeLabel").textContent = data.code;
-});
-
-socket.on("gameState", state => {
-  gameState = state;
-  $("menu").classList.add("hidden");
-  $("game").classList.remove("hidden");
-  renderGame();
-});
-
-socket.on("gameError", message => {
-  showToast(message);
-  $("menuError").textContent = message;
-});
-
-function renderGame() {
-  if (!gameState) return;
-
-  const company = gameState.company;
-
-  $("money").textContent = company.money.toLocaleString("es-ES");
-  $("reputation").textContent = company.reputation;
-  $("day").textContent = gameState.day;
-  $("employeeCount").textContent = company.employees.length;
-  $("roomCodeLabel").textContent = gameState.code;
-  $("roomMode").textContent =
-    gameState.mode === "shared" ? "Bufete compartido" : "Bufetes independientes";
-
-  $("playersList").innerHTML = gameState.players.map(player => `
-    <div class="player-entry">
-      <span class="online-dot"></span>
-      ${escapeHTML(player.name)}
-      ${player.id === gameState.playerId ? "<small>(Tú)</small>" : ""}
-    </div>
-  `).join("");
-
-  renderClients();
-  renderCases();
-  renderStaff();
-  renderOffice();
-  renderLog();
+function clock(minutes) {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, character => ({
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#039;"
-  })[character]);
+  }[char]));
 }
 
-function showPage(page) {
-  document.querySelectorAll(".page").forEach(element => {
-    element.classList.add("hidden");
-  });
+function render() {
+  if (!game) return;
 
-  const selected = $("page-" + page);
-  if (selected) selected.classList.remove("hidden");
-}
+  $("companyNameDisplay").textContent = game.company.name;
+  $("moneyDisplay").textContent = money(game.company.money);
+  $("reputationDisplay").textContent = game.company.reputation;
+  $("levelDisplay").textContent = game.company.level;
+  $("dayDisplay").textContent = `DÍA ${game.day}`;
+  $("clockDisplay").textContent = clock(game.minutes);
 
-function showToast(message) {
-  const toast = $("toast");
-  toast.textContent = message;
-  toast.classList.remove("hidden");
+  const remaining = Math.max(0, game.remainingMinutes);
+  $("remainingDisplay").textContent =
+    `${Math.floor(remaining / 60)} h ${remaining % 60} min`;
 
-  clearTimeout(showToast.timeout);
-  showToast.timeout = setTimeout(() => {
-    toast.classList.add("hidden");
-  }, 3000);
+  const percent = Math.max(0, Math.min(100, (game.minutes / 1440) * 100));
+  $("timeProgress").style.width = `${percent}%`;
+
+  $("playersDisplay").textContent =
+    game.players.map(p => p.name).join(", ");
+
+  renderClients();
+  renderCases();
+  renderEmployees();
+  renderActivity();
+  renderSelectedCase();
 }
 
 function renderClients() {
-  const clients = gameState.company.clients;
+  const container = $("clientsList");
 
-  if (!clients.length) {
-    $("clientsList").innerHTML = `
-      <div class="empty-state">
-        <span>📭</span>
-        <h3>No hay clientes esperando</h3>
-        <p>Los nuevos clientes irán llegando automáticamente.</p>
-      </div>
-    `;
+  if (!game.clients.length) {
+    container.innerHTML = `<div class="empty">No hay clientes esperando. Llegarán nuevas solicitudes.</div>`;
     return;
   }
 
-  $("clientsList").innerHTML = clients.map(client => `
-    <article class="game-card">
-      <div class="card-top">
-        <span class="tag">${escapeHTML(client.type)}</span>
-        <span class="price">${client.fee.toLocaleString("es-ES")} €</span>
-      </div>
-      <h3>${escapeHTML(client.name)}</h3>
-      <p>${escapeHTML(client.story)}</p>
-      <div class="card-meta">
-        Dificultad: ${"★".repeat(client.difficulty)}
-        · Plazo: ${client.deadline} días
-      </div>
-      <button onclick="openClient('${client.id}')">Entrevistar cliente</button>
-    </article>
-  `).join("");
-}
-
-function openClient(clientId) {
-  const client = gameState.company.clients.find(c => c.id === clientId);
-  if (!client) return;
-
-  selectedClient = client;
-
-  $("dialogName").textContent = client.name;
-  $("dialogStory").textContent = `"${client.story}"`;
-  $("dialogDetails").innerHTML = `
-    <p><strong>Especialidad:</strong> ${escapeHTML(client.type)}</p>
-    <p><strong>Honorarios:</strong> ${client.fee.toLocaleString("es-ES")} €</p>
-    <p><strong>Dificultad:</strong> ${client.difficulty}/3</p>
-    <p><strong>Plazo estimado:</strong> ${client.deadline} días</p>
-  `;
-
-  $("acceptButton").onclick = () => {
-    socket.emit("acceptClient", { clientId: client.id });
-    closeDialog();
-    showPage("cases");
-  };
-
-  $("rejectButton").onclick = () => {
-    socket.emit("rejectClient", { clientId: client.id });
-    closeDialog();
-  };
-
-  $("dialog").classList.remove("hidden");
-}
-
-function closeDialog() {
-  $("dialog").classList.add("hidden");
-}
-
-function renderCases() {
-  const cases = gameState.company.cases;
-
-  if (!cases.length) {
-    $("casesList").innerHTML = `
-      <div class="empty-state">
-        <span>📁</span>
-        <h3>Tu archivo está vacío</h3>
-        <p>Acepta un cliente para abrir tu primer expediente.</p>
-      </div>
-    `;
-    return;
-  }
-
-  $("casesList").innerHTML = cases.map(currentCase => {
-    const evidence = currentCase.evidence || [];
-    const found = evidence.filter(e => e.found).length;
-    const employee = gameState.company.employees.find(
-      e => e.id === currentCase.assignedEmployee
-    );
-
-    let actions = "";
-
-    if (currentCase.status === "Investigación") {
-      actions = evidence.map(item => `
-        <button class="secondary action-button"
-          ${item.found ? "disabled" : ""}
-          onclick="investigate('${currentCase.id}', '${item.id}')">
-          ${item.found ? "✓ " : "🔎 "}
-          ${escapeHTML(item.name)}
-        </button>
-      `).join("");
-    } else if (currentCase.status === "Listo para juicio") {
-      actions = `
-        <div class="assign-row">
-          <select id="assign-${currentCase.id}">
-            <option value="">Asignar abogado</option>
-            ${gameState.company.employees.map(e => `
-              <option value="${e.id}" ${e.id === currentCase.assignedEmployee ? "selected" : ""}>
-                ${escapeHTML(e.name)}
-              </option>
-            `).join("")}
-          </select>
-          <button class="secondary" onclick="assignEmployee('${currentCase.id}')">Asignar</button>
-        </div>
-        <button onclick="holdTrial('${currentCase.id}')">Celebrar juicio</button>
-      `;
-    } else {
-      actions = `<div class="result-label">${escapeHTML(currentCase.result || "Finalizado")}</div>`;
-    }
+  container.innerHTML = game.clients.map(c => {
+    const enoughTime = game.remainingMinutes >= c.estimatedHours * 60;
 
     return `
-      <article class="game-card">
+      <article class="client-card">
         <div class="card-top">
-          <span class="tag">${escapeHTML(currentCase.type)}</span>
-          <span class="status">${escapeHTML(currentCase.status)}</span>
+          <span class="tag">${escapeHTML(c.type)}</span>
+          <span class="muted">${c.estimatedHours} horas estimadas</span>
         </div>
-        <h3>${escapeHTML(currentCase.clientName)}</h3>
-        <p>${escapeHTML(currentCase.story)}</p>
-        <div class="card-meta">
-          Pruebas: ${found}/${evidence.length}
-          · Días restantes: ${currentCase.daysLeft}
-          · Honorarios: ${currentCase.fee.toLocaleString("es-ES")} €
+        <h3>${escapeHTML(c.title)}</h3>
+        <p>${escapeHTML(c.description)}</p>
+        <div class="client-info">
+          <span>Cliente: <b>${escapeHTML(c.name)}</b></span>
+          <span>Honorarios: <b>${money(c.fee)}</b></span>
         </div>
-        ${employee ? `<p class="assigned">Abogado asignado: ${escapeHTML(employee.name)}</p>` : ""}
-        <div class="card-actions">${actions}</div>
+        <div class="client-info">
+          <span>${escapeHTML(c.profession)}, ${c.age} años</span>
+        </div>
+        <div class="button-row">
+          <button class="primary" data-accept="${c.id}" ${!enoughTime ? "disabled" : ""}>
+            Aceptar cliente
+          </button>
+          <button class="secondary" data-reject="${c.id}">Rechazar</button>
+        </div>
+        ${!enoughTime ? `<p class="warning">No tienes tiempo suficiente para este caso hoy.</p>` : ""}
       </article>
     `;
   }).join("");
+
+  container.querySelectorAll("[data-accept]").forEach(button => {
+    button.addEventListener("click", () => {
+      socket.emit("acceptClient", button.dataset.accept);
+    });
+  });
+
+  container.querySelectorAll("[data-reject]").forEach(button => {
+    button.addEventListener("click", () => {
+      socket.emit("rejectClient", button.dataset.reject);
+    });
+  });
 }
 
-function investigate(caseId, evidenceId) {
-  socket.emit("investigateCase", { caseId, evidenceId });
-}
+function renderCases() {
+  const container = $("casesList");
 
-function assignEmployee(caseId) {
-  const employeeId = $("assign-" + caseId).value;
-
-  if (!employeeId) {
-    showToast("Selecciona un empleado.");
+  if (!game.cases.length) {
+    container.innerHTML = `<div class="empty">Todavía no tienes expedientes.</div>`;
     return;
   }
 
-  socket.emit("assignEmployee", { caseId, employeeId });
+  container.innerHTML = game.cases.map(c => {
+    const selected = c.id === selectedCaseId ? "selected" : "";
+    const statusNames = {
+      active: "En curso",
+      trial: "En juicio",
+      delegated: "Delegado",
+      won: "Ganado",
+      lost: "Perdido"
+    };
+
+    return `
+      <button class="case-list-item ${selected}" data-case="${c.id}">
+        <span class="case-type">${escapeHTML(c.type)}</span>
+        <strong>${escapeHTML(c.title)}</strong>
+        <small>${statusNames[c.status] || c.status}</small>
+      </button>
+    `;
+  }).join("");
+
+  container.querySelectorAll("[data-case]").forEach(button => {
+    button.addEventListener("click", () => {
+      selectedCaseId = button.dataset.case;
+      render();
+    });
+  });
 }
 
-function holdTrial(caseId) {
-  if (confirm("¿Quieres celebrar este juicio?")) {
-    socket.emit("holdTrial", { caseId });
+function renderSelectedCase() {
+  const container = $("caseDetail");
+  const c = game.cases.find(item => item.id === selectedCaseId);
+
+  if (!c) {
+    container.innerHTML = `<div class="empty">Selecciona un expediente para abrir su carpeta.</div>`;
+    return;
   }
+
+  const evidenceHTML = c.evidence.length
+    ? c.evidence.map(e => `
+        <div class="evidence">
+          <strong>${escapeHTML(e.name)}</strong>
+          <p>${escapeHTML(e.description)}</p>
+          <small>${escapeHTML(e.clue)}</small>
+        </div>
+      `).join("")
+    : `<p class="muted">Todavía no has encontrado pruebas. Investiga el caso.</p>`;
+
+  let actions = "";
+
+  if (c.status === "active") {
+    actions = `
+      <div class="action-grid">
+        <button class="action-button" data-action="interview">Hablar con el cliente <small>1 hora</small></button>
+        <button class="action-button" data-action="investigate">Investigar <small>2 horas</small></button>
+        <button class="action-button" data-action="witness">Hablar con el testigo <small>1 h 30 min</small></button>
+        <button class="action-button" data-action="prepare">Preparar el juicio <small>1 hora</small></button>
+      </div>
+      <div class="button-row">
+        <button class="primary" id="startTrialButton">Celebrar juicio · 3 horas</button>
+        <button class="secondary" id="delegateButton">Delegar a un abogado</button>
+      </div>
+    `;
+  }
+
+  if (c.status === "trial" && c.trial && !c.trial.finished) {
+    actions = `
+      <div class="trial-box">
+        <span class="tag">JUICIO EN CURSO</span>
+        <h3>Interrogatorio del testigo</h3>
+        <p><b>${escapeHTML(c.witness.name)}</b>, ${escapeHTML(c.witness.role)}, declara:</p>
+        <blockquote>«${escapeHTML(c.witness.contradiction)}»</blockquote>
+        <p>El testigo también ha declarado:</p>
+        <blockquote>«${escapeHTML(c.witness.statement)}»</blockquote>
+        <h4>¿Qué prueba presentarás para demostrar la contradicción?</h4>
+        <div class="evidence-options">
+          ${c.evidence.map(e => `
+            <button class="evidence-choice" data-evidence="${e.id}">
+              ${escapeHTML(e.name)}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  if (c.status === "delegated") {
+    actions = `
+      <div class="notice">
+        <h3>Expediente delegado</h3>
+        <p>${escapeHTML(c.lawyerName)} está trabajando en este caso.</p>
+        <p>Tiempo estimado restante: ${c.delegatedDays} día(s).</p>
+      </div>
+    `;
+  }
+
+  if (c.status === "won" || c.status === "lost") {
+    actions = `
+      <div class="result-box ${c.status}">
+        <h3>${c.status === "won" ? "Caso ganado" : "Caso perdido"}</h3>
+        <p>${escapeHTML(c.result || "")}</p>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    <div class="folder-heading">
+      <div>
+        <span class="tag">${escapeHTML(c.type)}</span>
+        <h2>${escapeHTML(c.title)}</h2>
+      </div>
+      <span class="case-status">${escapeHTML(c.status.toUpperCase())}</span>
+    </div>
+
+    <section class="folder-section">
+      <h3>Descripción del caso</h3>
+      <p>${escapeHTML(c.description)}</p>
+      <p>${escapeHTML(c.story)}</p>
+    </section>
+
+    <section class="folder-section">
+      <h3>Información del cliente</h3>
+      <div class="info-grid">
+        <div><small>Nombre</small><b>${escapeHTML(c.client.name)}</b></div>
+        <div><small>Edad</small><b>${c.client.age} años</b></div>
+        <div><small>Profesión</small><b>${escapeHTML(c.client.profession)}</b></div>
+        <div><small>Honorarios</small><b>${money(c.reward)}</b></div>
+      </div>
+    </section>
+
+    <section class="folder-section">
+      <h3>Hechos a tener en cuenta</h3>
+      <ul>${c.facts.map(f => `<li>${escapeHTML(f)}</li>`).join("")}</ul>
+    </section>
+
+    <section class="folder-section">
+      <h3>Pruebas encontradas (${c.evidence.length})</h3>
+      ${evidenceHTML}
+    </section>
+
+    <section class="folder-section">
+      <h3>Progreso del expediente</h3>
+      <div class="progress-track"><div style="width:${c.progress}%"></div></div>
+      <small>${c.progress}% completado · Tiempo empleado: ${Math.floor(c.timeSpent / 60)} h ${c.timeSpent % 60} min</small>
+    </section>
+
+    <section class="folder-section">
+      <h3>Acciones del abogado</h3>
+      ${actions}
+    </section>
+  `;
+
+  container.querySelectorAll("[data-action]").forEach(button => {
+    button.addEventListener("click", () => {
+      socket.emit("caseAction", {
+        caseId: c.id,
+        action: button.dataset.action
+      });
+    });
+  });
+
+  const trialButton = $("startTrialButton");
+  if (trialButton) {
+    trialButton.addEventListener("click", () => {
+      socket.emit("startTrial", c.id);
+    });
+  }
+
+  const delegateButton = $("delegateButton");
+  if (delegateButton) {
+    delegateButton.addEventListener("click", () => {
+      socket.emit("delegateCase", { caseId: c.id });
+    });
+  }
+
+  container.querySelectorAll("[data-evidence]").forEach(button => {
+    button.addEventListener("click", () => {
+      socket.emit("trialAnswer", {
+        caseId: c.id,
+        evidenceId: button.dataset.evidence
+      });
+    });
+  });
 }
 
-function renderStaff() {
-  const employees = gameState.company.employees;
+function renderEmployees() {
+  const container = $("employeesList");
 
-  $("staffList").innerHTML = employees.length
-    ? employees.map(employee => `
-      <article class="game-card employee-card">
-        <div class="employee-avatar">👔</div>
+  if (!game.employees.length) {
+    container.innerHTML = `<div class="empty">Todavía no has contratado empleados.</div>`;
+  } else {
+    container.innerHTML = game.employees.map(e => `
+      <article class="employee-card">
+        <div class="employee-avatar">${escapeHTML(e.name.charAt(0))}</div>
         <div>
-          <h3>${escapeHTML(employee.name)}</h3>
-          <p>${escapeHTML(employee.role)}</p>
-          <div class="card-meta">
-            Nivel ${employee.level} · ${employee.salary} €/día
-          </div>
+          <strong>${escapeHTML(e.name)}</strong>
+          <small>${escapeHTML(e.role)}</small>
+          <small>${e.busy ? "Ocupado" : "Disponible"}</small>
         </div>
+        <span class="salary">${money(e.salary)}/día</span>
       </article>
-    `).join("")
-    : `<div class="empty-state"><span>👥</span><h3>Tu equipo está vacío</h3><p>Contrata a tu primer empleado.</p></div>`;
-
-  const offers = gameState.employeeOffers || [];
-
-  $("employeeOffers").innerHTML = offers.length
-    ? offers.map(employee => `
-      <article class="game-card">
-        <span class="tag">${escapeHTML(employee.role)}</span>
-        <h3>${escapeHTML(employee.name)}</h3>
-        <p>${employee.description || "Especialista jurídico."}</p>
-        <div class="card-meta">
-          Nivel ${employee.level} · Salario ${employee.salary} €/día
-        </div>
-        <button onclick="hireEmployee('${escapeHTML(employee.name)}')">
-          Contratar · ${employee.salary * 2} €
-        </button>
-      </article>
-    `).join("")
-    : `<p>No hay nuevas contrataciones disponibles.</p>`;
-}
-
-function hireEmployee(name) {
-  socket.emit("hireEmployee", { name });
-}
-
-function renderOffice() {
-  const company = gameState.company;
-  const cost = company.officeLevel * 2500;
-  const capacity = company.officeLevel * 3;
-
-  $("officeInfo").innerHTML = `
-    <div class="office-banner">🏢</div>
-    <h3>Bufete de nivel ${company.officeLevel}</h3>
-    <p>Tu oficina puede albergar ${capacity} empleados.</p>
-    <p>Empleados actuales: ${company.employees.length}/${capacity}</p>
-    <p>Reputación: ${company.reputation}</p>
-    <p>Dinero disponible: ${company.money.toLocaleString("es-ES")} €</p>
-    <button onclick="upgradeOffice()">Ampliar oficina · ${cost.toLocaleString("es-ES")} €</button>
-  `;
-}
-
-function upgradeOffice() {
-  socket.emit("upgradeOffice");
-}
-
-function renderLog() {
-  $("activityList").innerHTML = gameState.company.log.length
-    ? gameState.company.log.map(message => `
-      <div class="log-entry">📌 ${escapeHTML(message)}</div>
-    `).join("")
-    : "Todavía no hay actividad.";
-}
-
-function advanceDay() {
-  if (confirm("¿Quieres avanzar al siguiente día? Se pagarán los salarios y avanzarán los plazos.")) {
-    socket.emit("advanceDay");
+    `).join("");
   }
+
+  $("hireLawyerButton").disabled = game.company.wins < 2;
+  $("hireLawyerButton").textContent =
+    game.company.wins < 2 ? "Abogado · Desbloqueado con 2 victorias" : "Contratar abogado · 3.500 €";
 }
 
-function showLocation(location) {
-  const locations = {
-    bufete: {
-      title: "Tu bufete",
-      text: "Gestiona clientes, empleados, expedientes y finanzas.",
-      button: "Abrir bufete",
-      action: () => showPage("office")
-    },
-    juzgados: {
-      title: "Palacio de Justicia",
-      text: "Aquí se celebran los juicios de tus expedientes preparados.",
-      button: "Ver expedientes",
-      action: () => showPage("cases")
-    },
-    comisaria: {
-      title: "Comisaría",
-      text: "Consulta información y organiza investigaciones relacionadas con tus casos.",
-      button: "Investigar casos",
-      action: () => showPage("cases")
-    },
-    banco: {
-      title: "Banco Central",
-      text: "Consulta las finanzas y el estado económico de tu bufete.",
-      button: "Ver finanzas",
-      action: () => showPage("office")
-    },
-    biblioteca: {
-      title: "Biblioteca Jurídica",
-      text: "Revisa las pruebas documentales de tus expedientes.",
-      button: "Ver expedientes",
-      action: () => showPage("cases")
-    },
-    empresas: {
-      title: "Distrito Empresarial",
-      text: "Una zona llena de posibles clientes y oportunidades de negocio.",
-      button: "Ver clientes",
-      action: () => showPage("clients")
-    }
-  };
-
-  const place = locations[location];
-  if (!place) return;
-
-  $("locationPanel").innerHTML = `
-    <p class="eyebrow">UBICACIÓN SELECCIONADA</p>
-    <h3>${place.title}</h3>
-    <p>${place.text}</p>
-    <button id="locationAction">${place.button}</button>
-  `;
-
-  $("locationAction").onclick = place.action;
+function renderActivity() {
+  $("activityList").innerHTML = game.activity.map(a => `
+    <div class="activity-item">
+      <span>${escapeHTML(a.time)}</span>
+      <p>${escapeHTML(a.message)}</p>
+    </div>
+  `).join("");
 }
 
-function copyRoomCode() {
-  const code = gameState?.code;
-  if (!code) return;
+document.querySelectorAll("[data-tab]").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("[data-tab]").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
 
-  navigator.clipboard.writeText(code)
-    .then(() => showToast("Código copiado."))
-    .catch(() => showToast("No se pudo copiar el código."));
-}
+    button.classList.add("active");
+    $(button.dataset.tab).classList.remove("hidden");
+  });
+});
+
+$("hireLawyerButton").addEventListener("click", () => {
+  socket.emit("hireEmployee", "Abogado");
+});
+
+$("hireAssistantButton").addEventListener("click", () => {
+  socket.emit("hireEmployee", "Asistente");
+});
+
+$("hireReceptionistButton").addEventListener("click", () => {
+  socket.emit("hireEmployee", "Recepcionista");
+});
+
+$("hireAccountantButton").addEventListener("click", () => {
+  socket.emit("hireEmployee", "Contable");
+});
+
+$("nextDayButton").addEventListener("click", () => {
+  socket.emit("nextDay");
+});
