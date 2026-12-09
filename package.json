@@ -1,8 +1,7 @@
-
 {
   "name": "law-empire",
-  "version": "1.0.0",
-  "description": "Law Empire - Abogados Tycoon",
+  "version": "2.0.0",
+  "description": "Law Empire - simulador multijugador de gestión de bufetes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
