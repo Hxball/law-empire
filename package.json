@@ -1,7 +1,8 @@
+
 {
   "name": "law-empire",
-  "version": "2.0.0",
-  "description": "Law Empire - simulador multijugador de gestión de bufetes",
+  "version": "1.0.0",
+  "description": "Simulador multijugador de gestión de un bufete de abogados",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
