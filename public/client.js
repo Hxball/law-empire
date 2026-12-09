@@ -3,672 +3,878 @@ const socket = io();
 
 let roomCode = null;
 let gameState = null;
-let currentCompany = null;
-let currentMode = null;
-let currentView = 'city';
+let company = null;
+let section = "clients";
+let selectedClient = null;
+let selectedCase = null;
+let selectedLocation = null;
 
 const $ = id => document.getElementById(id);
 
 const money = n =>
-  `${Math.floor(n).toLocaleString('es-ES')} €`;
+  `${Math.floor(n || 0).toLocaleString("es-ES")} €`;
 
-const esc = s =>
-  String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
+const esc = value =>
+  String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
   }[c]));
 
-function toast(message, type = 'success') {
-  const el = $('toast');
-  el.textContent = message;
-  el.className = `toast show ${type}`;
+function notify(message, type = "success") {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.className = `toast show ${type}`;
 
   clearTimeout(window.toastTimer);
 
   window.toastTimer = setTimeout(() => {
-    el.className = 'toast';
-  }, 3300);
+    toast.className = "toast";
+  }, 3000);
+
+  $("statusMessage").textContent = message;
 }
 
 function emit(event, data = {}) {
-  if (!roomCode) {
-    toast('Primero debes entrar en una empresa.', 'error');
-    return;
-  }
+  if (!roomCode) return;
 
   socket.emit(event, data);
 }
 
-// CONEXIÓN Y SALAS
+// CONEXIÓN
 
-$('createShared').onclick = () => {
-  socket.emit('createRoom', {
-    mode: 'shared',
-    name: $('playerName').value
+$("createShared").onclick = () => {
+  socket.emit("createRoom", {
+    mode: "shared",
+    name: $("playerName").value
   });
 };
 
-$('createIndependent').onclick = () => {
-  socket.emit('createRoom', {
-    mode: 'independent',
-    name: $('playerName').value
+$("createIndependent").onclick = () => {
+  socket.emit("createRoom", {
+    mode: "independent",
+    name: $("playerName").value
   });
 };
 
-$('joinRoom').onclick = () => {
-  socket.emit('joinRoom', {
-    code: $('roomCode').value,
-    name: $('playerName').value
+$("joinRoom").onclick = () => {
+  socket.emit("joinRoom", {
+    code: $("roomCode").value.toUpperCase(),
+    name: $("playerName").value
   });
 };
 
-$('roomCode').addEventListener('input', e => {
+$("roomCode").addEventListener("input", e => {
   e.target.value = e.target.value.toUpperCase();
 });
 
-socket.on('joined', data => {
+socket.on("joined", data => {
   roomCode = data.code;
-  currentMode = data.mode;
 
-  $('welcome').classList.add('hidden');
-  $('game').classList.remove('hidden');
+  $("welcome").classList.add("hidden");
+  $("game").classList.remove("hidden");
 
-  $('companyCode').textContent = data.code;
+  $("companyCode").textContent = data.code;
 
-  $('companyMode').textContent =
-    data.mode === 'shared'
-      ? 'Empresa compartida'
-      : 'Empresas independientes';
+  $("companyMode").textContent =
+    data.mode === "shared"
+      ? "COMPARTIDO"
+      : "INDEPENDIENTE";
 
-  toast('Te has conectado a LAW EMPIRE.');
+  notify("Bufete conectado correctamente.");
 });
 
-socket.on('state', state => {
+socket.on("state", state => {
   gameState = state;
-  render();
+  update();
 });
 
-socket.on('notice', n => {
-  toast(n.message, n.type);
+socket.on("notice", data => {
+  notify(data.message, data.type || "success");
 });
 
-socket.on('connect_error', () => {
-  toast('No se pudo conectar con el servidor. Recarga la página.', 'error');
+socket.on("connect_error", () => {
+  notify("Error de conexión con el servidor.", "error");
 });
 
-$('leave').onclick = () => location.reload();
-$('advanceDay').onclick = () => emit('advanceDay');
+$("leave").onclick = () => location.reload();
 
-// NAVEGACIÓN
+$("advanceDay").onclick = () => {
+  emit("advanceDay");
+};
 
-document.querySelectorAll('.nav').forEach(btn => {
-  btn.onclick = () => showView(btn.dataset.view);
-});
+// EMPRESA ACTUAL
 
-function showView(view) {
-  currentView = view;
-
-  document.querySelectorAll('.nav').forEach(b => {
-    b.classList.toggle('active', b.dataset.view === view);
-  });
-
-  document.querySelectorAll('.view').forEach(v => {
-    v.classList.toggle('active', v.id === `view-${view}`);
-  });
-
-  render();
-}
-
-// EMPRESA
-
-function getMyCompany() {
+function getCompany() {
   if (!gameState) return null;
 
-  if (gameState.mode === 'shared') {
+  if (gameState.mode === "shared") {
     return gameState.companies.shared;
   }
 
-  return gameState.companies[socket.id]
-    || Object.values(gameState.companies)[0]
-    || null;
+  return gameState.companies[socket.id] || null;
 }
 
-// ACTUALIZAR INTERFAZ
+// NAVEGACIÓN
 
-function render() {
-  if (!gameState) return;
+document.querySelectorAll(".folder-tab").forEach(button => {
+  button.onclick = () => {
+    section = button.dataset.section;
+    selectedClient = null;
+    selectedCase = null;
+    selectedLocation = null;
 
-  currentCompany = getMyCompany();
+    document.querySelectorAll(".folder-tab").forEach(tab => {
+      tab.classList.toggle("selected", tab === button);
+    });
 
-  if (!currentCompany) return;
+    renderSection();
+  };
+});
 
-  $('money').textContent = money(currentCompany.money);
-  $('reputation').textContent = currentCompany.reputation;
-  $('day').textContent = currentCompany.day;
-  $('employeeCount').textContent = currentCompany.staff.length;
+// ACTUALIZAR TODO
 
-  $('players').innerHTML = gameState.players.map(p => `
-    <div class="player-chip">
-      <span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
-      ${esc(p.name)}
-      ${p.id === gameState.host ? '<small>HOST</small>' : ''}
-    </div>
-  `).join('');
+function update() {
+  company = getCompany();
+  if (!company) return;
 
-  $('caseBadge').textContent =
-    currentCompany.cases.filter(c => c.status === 'active').length;
+  $("money").textContent = money(company.money);
+  $("reputation").textContent = company.reputation;
+  $("employeeCount").textContent = company.staff.length;
+  $("firmName").textContent = company.name;
 
-  renderCity();
-  renderOffice();
-  renderCases();
-  renderStaff();
-  renderLog();
+  const hours = Math.floor(company.minutes / 60);
+  const minutes = company.minutes % 60;
+
+  $("clock").textContent =
+    `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+
+  $("day").textContent = `DÍA ${company.day}`;
+
+  $("playerList").textContent =
+    gameState.players.map(p => p.name).join(" · ");
+
+  if (selectedClient &&
+      !company.clients.some(c => c.id === selectedClient)) {
+    selectedClient = null;
+  }
+
+  if (selectedCase &&
+      !company.cases.some(c => c.id === selectedCase)) {
+    selectedCase = null;
+  }
+
+  renderSection();
 }
 
-// CIUDAD
+// ENCABEZADOS
 
-function renderCity() {
-  const waiting = currentCompany.clients.filter(c => c.status === 'waiting');
+const sectionInfo = {
+  clients: ["RECEPCIÓN", "Clientes"],
+  city: ["DISTRITO CENTRAL", "Ciudad"],
+  office: ["ADMINISTRACIÓN", "Mi bufete"],
+  staff: ["RECURSOS HUMANOS", "Empleados"],
+  cases: ["ARCHIVO JURÍDICO", "Expedientes"]
+};
 
-  $('clientPreview').innerHTML = waiting.length
-    ? waiting.slice(0, 2).map(c => `
-      <div class="mini-client">
-        <div class="avatar big">${esc(c.name[0])}</div>
+function renderSection() {
+  if (!company) return;
 
-        <div>
-          <b>${esc(c.name)}</b>
-          <p>${esc(c.title)}</p>
-          <small>Honorarios: ${money(c.fee)}</small>
-        </div>
+  const info = sectionInfo[section];
 
-        <button class="primary tiny-btn"
-          onclick="openClient('${c.id}')">
-          Atender
-        </button>
-      </div>
-    `).join('')
-    : '<p class="muted">No hay clientes esperando. Los nuevos llegarán automáticamente.</p>';
+  $("sectionEyebrow").textContent = info[0];
+  $("sectionTitle").textContent = info[1];
 
-  $('quickStats').innerHTML = `
-    <div>
-      <small>Casos ganados</small>
-      <b>${currentCompany.stats.won}</b>
-    </div>
-
-    <div>
-      <small>Casos perdidos</small>
-      <b>${currentCompany.stats.lost}</b>
-    </div>
-
-    <div>
-      <small>Nivel del bufete</small>
-      <b>${currentCompany.officeLevel}</b>
-    </div>
-
-    <div>
-      <small>Casos activos</small>
-      <b>${currentCompany.cases.filter(c => c.status === 'active').length}</b>
-    </div>
-  `;
-}
-
-// BUFETE
-
-function renderOffice() {
-  const cost = currentCompany.officeLevel * 1800;
-
-  $('officeContent').innerHTML = `
-    <div class="panel office-card">
-      <div class="big-icon">🏢</div>
-
-      <h3>Instalaciones · Nivel ${currentCompany.officeLevel}</h3>
-
-      <p class="muted">
-        Capacidad para ${currentCompany.capacity + 1} empleados y más expedientes.
-      </p>
-
-      <div class="progress">
-        <span style="width:${Math.min(100, currentCompany.staff.length / (currentCompany.capacity + 1) * 100)}%"></span>
-      </div>
-
-      <button class="primary" onclick="emit('upgradeOffice')">
-        Ampliar instalaciones · ${money(cost)}
-      </button>
-    </div>
-
-    <div class="panel office-card">
-      <div class="big-icon">💰</div>
-      <h3>Finanzas</h3>
-
-      <p>Saldo actual <strong>${money(currentCompany.money)}</strong></p>
-
-      <p class="muted">
-        Los honorarios se ingresan al aceptar clientes.
-        Las nóminas se cobran al avanzar los días.
-      </p>
-
-      <div class="finance-row">
-        <span>Salarios diarios</span>
-        <b>${money(currentCompany.staff.reduce((n, s) => n + (s.salary || 0), 0))}</b>
-      </div>
-    </div>
-
-    <div class="panel office-card">
-      <div class="big-icon">⭐</div>
-      <h3>Prestigio</h3>
-
-      <p class="muted">
-        La reputación aumenta al ganar juicios y aceptar clientes.
-        Los casos difíciles pueden impulsar tu fama.
-      </p>
-
-      <strong class="prestige">${currentCompany.reputation} puntos</strong>
-    </div>
-  `;
-}
-
-// EXPEDIENTES
-
-function renderCases() {
-  const cases = currentCompany.cases;
-
-  $('casesContent').innerHTML = cases.length
-    ? cases.map(c => caseCard(c)).join('')
-    : `
-      <div class="empty panel">
-        <span>📁</span>
-        <h3>Aún no tienes expedientes</h3>
-        <p>Visita la recepción de tu bufete y atiende a los clientes que vayan llegando.</p>
-        <button class="secondary" onclick="showView('city')">
-          Ir a la ciudad
-        </button>
-      </div>
-    `;
-}
-
-function caseCard(c) {
-  const found = c.evidence.filter(e => e.found).length;
-
-  return `
-    <article class="panel case-card">
-      <div class="case-top">
-        <div>
-          <span class="tag">${esc(c.type)}</span>
-          <span class="tag difficulty">
-            Dificultad ${'★'.repeat(c.difficulty)}
-          </span>
-        </div>
-
-        <span class="status ${c.status}">
-          ${c.status === 'active' ? 'ACTIVO'
-            : c.status === 'won' ? 'GANADO'
-            : c.status === 'lost' ? 'PERDIDO'
-            : 'VENCIDO'}
-        </span>
-      </div>
-
-      <h3>${esc(c.title)}</h3>
-
-      <p class="muted">
-        Cliente: ${esc(c.clientName)} · Plazo: día ${c.deadline}
-      </p>
-
-      <div class="case-stats">
-        <span>Pruebas: <b>${found}/${c.evidence.length}</b></span>
-        <span>Honorarios: <b>${money(c.fee)}</b></span>
-      </div>
-
-      ${c.status === 'active' ? `
-        <div class="case-actions">
-
-          <label>
-            Abogado asignado
-
-            <select onchange="emit('assignStaff',{
-              caseId:'${c.id}',
-              staffMemberId:this.value
-            })">
-
-              <option value="">Sin asignar</option>
-
-              ${currentCompany.staff.map(s => `
-                <option value="${s.id}" ${c.assigned === s.id ? 'selected' : ''}>
-                  ${esc(s.name)} · ${esc(s.specialty)}
-                </option>
-              `).join('')}
-
-            </select>
-          </label>
-
-          <div class="evidence-list">
-            ${c.evidence.map(e => `
-              <span class="evidence ${e.found ? 'found' : ''}">
-                ${e.found ? '✓' : '○'} ${esc(e.name)}
-              </span>
-            `).join('')}
-          </div>
-
-          <div class="button-row">
-            <button class="secondary"
-              onclick="investigate('${c.id}','biblioteca')">
-              📚 Investigar biblioteca
-            </button>
-
-            <button class="secondary"
-              onclick="investigate('${c.id}','comisaria')">
-              🚓 Comisaría
-            </button>
-
-            <button class="secondary"
-              onclick="investigate('${c.id}','distrito')">
-              🏙 Distrito
-            </button>
-
-            <button class="primary"
-              onclick="openTrial('${c.id}')">
-              ⚖ Preparar juicio
-            </button>
-          </div>
-        </div>
-      ` : `
-        <p class="result-line">
-          Resultado: ${esc(c.trialResult || 'Plazo agotado')}
-        </p>
-      `}
-    </article>
-  `;
-}
-
-// EMPLEADOS
-
-function renderStaff() {
-  const candidates = [
-    ['Sofía Navarro', 'Abogada', 3, 180, 'Juicios'],
-    ['Marcos León', 'Investigador', 3, 155, 'Investigación'],
-    ['Eva Molina', 'Asistente', 2, 95, 'Organización'],
-    ['Adrián Vega', 'Abogado', 2, 130, 'Negociación'],
-    ['Paula Gil', 'Abogada', 4, 240, 'Mercantil'],
-    ['Carla Núñez', 'Investigadora', 4, 220, 'Investigación']
-  ];
-
-  $('staffContent').innerHTML = `
-    <div class="panel">
-      <div class="panel-title">
-        <h3>Tu equipo</h3>
-        <span class="tag">${currentCompany.staff.length}/${currentCompany.capacity + 1}</span>
-      </div>
-
-      ${currentCompany.staff.map(s => `
-        <div class="staff-row">
-          <div class="avatar">${esc(s.name[0])}</div>
-
-          <div class="staff-info">
-            <b>${esc(s.name)}</b>
-            <small>${esc(s.role)} · ${esc(s.specialty)}</small>
-          </div>
-
-          <div class="skill">${'★'.repeat(s.skill || 1)}</div>
-
-          <b>
-            ${money(s.salary || 0)}
-            <small>/día</small>
-          </b>
-        </div>
-      `).join('')}
-    </div>
-
-    <div class="panel">
-      <div class="panel-title">
-        <h3>Candidatos</h3>
-      </div>
-
-      <p class="muted">
-        La contratación cuesta dos días de salario por adelantado.
-      </p>
-
-      ${candidates.map(c => `
-        <div class="candidate-row">
-          <div>
-            <b>${c[0]}</b>
-            <small>${c[1]} · ${c[4]} · ${'★'.repeat(c[2])}</small>
-          </div>
-
-          <div>
-            <b>${money(c[3])}/día</b>
-
-            <button class="secondary hire-btn"
-              onclick="emit('hireStaff',{staffId:'${c[0]}'})">
-              Contratar
-            </button>
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  `;
-}
-
-// ACTIVIDAD
-
-function renderLog() {
-  $('logContent').innerHTML = currentCompany.log.map(l => `
-    <div class="log-row">
-      <span class="log-day">DÍA ${l.day}</span>
-      <span>${esc(l.message)}</span>
-      <small>${esc(l.time || '')}</small>
-    </div>
-  `).join('');
+  if (section === "clients") renderClients();
+  if (section === "city") renderCity();
+  if (section === "office") renderOffice();
+  if (section === "staff") renderStaff();
+  if (section === "cases") renderCases();
 }
 
 // CLIENTES
 
-window.openClient = id => {
-  const c = currentCompany.clients.find(x => x.id === id);
-  if (!c) return;
+function renderClients() {
+  const clients = company.clients.filter(c =>
+    c.status === "waiting" || c.status === "accepted"
+  );
 
-  modal(`
-    <p class="eyebrow">NUEVO CLIENTE · ${esc(c.type)}</p>
+  if (selectedClient) {
+    const client = company.clients.find(c => c.id === selectedClient);
 
-    <h2>${esc(c.name)}</h2>
-
-    <p class="muted">
-      ${c.age} años · Solicitud de asesoramiento
-    </p>
-
-    <div class="dialogue">
-      “${esc(c.dialogue[0])} ${esc(c.dialogue[1])}”
-    </div>
-
-    <h3>${esc(c.title)}</h3>
-
-    <p>${esc(c.desc)}</p>
-
-    <div class="offer">
-      <span>Honorarios propuestos</span>
-      <strong>${money(c.fee)}</strong>
-    </div>
-
-    <p class="muted">
-      Dificultad: ${'★'.repeat(c.difficulty)} · Plazo inicial: 2 días
-    </p>
-
-    <div class="button-row">
-      <button class="primary"
-        onclick="emit('acceptClient',{clientId:'${c.id}'});closeModal()">
-        Aceptar cliente
-      </button>
-
-      <button class="secondary"
-        onclick="emit('rejectClient',{clientId:'${c.id}'});closeModal()">
-        Rechazar
-      </button>
-    </div>
-  `);
-};
-
-// INVESTIGACIÓN
-
-window.investigate = (caseId, location) => {
-  emit('investigate', { caseId, location });
-};
-
-// --------------------------------------------------
-// NUEVO SISTEMA CINEMATOGRÁFICO DE JUICIOS
-// --------------------------------------------------
-
-window.openTrial = id => {
-  const c = currentCompany.cases.find(x => x.id === id);
-
-  if (!c) return;
-
-  if (c.status !== 'active') {
-    toast('Este expediente ya no está activo.', 'error');
-    return;
-  }
-
-  if (c.trialStarted) {
-    toast('Este juicio ya ha comenzado.', 'error');
-    return;
-  }
-
-  const found = c.evidence.filter(e => e.found).length;
-
-  modal(`
-    <p class="eyebrow">JUZGADOS · PREPARACIÓN DE VISTA</p>
-
-    <h2>${esc(c.title)}</h2>
-
-    <p>
-      Estás a punto de entrar en la sala de justicia.
-      Revisa tu expediente antes de comenzar.
-    </p>
-
-    <div class="panel" style="padding:15px;margin:15px 0">
-      <p><b>Cliente:</b> ${esc(c.clientName)}</p>
-      <p><b>Tipo:</b> ${esc(c.type)}</p>
-      <p><b>Dificultad:</b> ${'★'.repeat(c.difficulty)}</p>
-      <p><b>Pruebas reunidas:</b> ${found} de ${c.evidence.length}</p>
-    </div>
-
-    <div class="button-row">
-      <button class="primary" id="enterCourtButton">
-        ⚖ ENTRAR EN JUICIO
-      </button>
-
-      <button class="secondary" onclick="closeModal()">
-        Seguir investigando
-      </button>
-    </div>
-  `);
-
-  const enterButton = $('enterCourtButton');
-
-  enterButton.onclick = () => {
-    if (typeof window.startLawCourt !== 'function') {
-      toast('No se ha podido cargar courtroom.js. Comprueba el archivo.', 'error');
+    if (client) {
+      renderClientDetail(client);
       return;
     }
+  }
 
-    closeModal();
+  $("workspace").innerHTML = `
+    <div class="document-card">
+      <h3>Recepción de clientes</h3>
+      <p>
+        Aquí llegan las personas que necesitan representación legal.
+        Selecciona un cliente para estudiar su situación.
+      </p>
+    </div>
 
-    // Avisamos al servidor de que comienza el juicio.
-    emit('startTrial', { caseId: id });
+    ${clients.length ? clients.map(c => `
+      <div class="document-card">
+        <h3>${esc(c.name)}</h3>
+        <p><b>${esc(c.title)}</b></p>
+        <p>${esc(c.description)}</p>
 
-    // Abrimos la pantalla de carga y la escena de juicio.
-    window.startLawCourt(c, {
-      resolve: argument => {
-        emit('resolveTrial', {
-          caseId: id,
-          argument
-        });
-      }
-    });
-  };
-};
+        <div class="document-meta">
+          <span class="pill">${esc(c.type)}</span>
+          <span class="pill yellow">${money(c.fee)}</span>
+          <span class="pill">${c.age} años</span>
+        </div>
 
-// MODALES
+        <button class="select-document"
+          onclick="selectClient('${c.id}')">
+          Abrir expediente del cliente →
+        </button>
+      </div>
+    `).join("") : `
+      <div class="empty-state">
+        <span>📭</span>
+        No hay clientes esperando.
+      </div>
+    `}
+  `;
 
-function modal(html) {
-  $('modalContent').innerHTML = html;
-  $('modal').classList.remove('hidden');
+  setActions(`
+    <p class="action-description">
+      Selecciona un cliente para consultar sus datos,
+      escuchar su historia y decidir si aceptas el caso.
+    </p>
+  `);
 }
 
-window.closeModal = () => {
-  $('modal').classList.add('hidden');
+window.selectClient = id => {
+  selectedClient = id;
+  renderClients();
 };
 
-$('closeModal').onclick = closeModal;
+function renderClientDetail(c) {
+  const accepted = c.status === "accepted";
 
-$('modal').addEventListener('click', e => {
-  if (e.target === $('modal')) {
-    closeModal();
+  $("workspace").innerHTML = `
+    <div class="document-card">
+      <span class="pill">${esc(c.type)}</span>
+      <h3>${esc(c.title)}</h3>
+
+      <p>${esc(c.description)}</p>
+
+      <div class="document-meta">
+        <span class="pill">Cliente: ${esc(c.name)}</span>
+        <span class="pill">${c.age} años</span>
+        <span class="pill yellow">Honorarios: ${money(c.fee)}</span>
+      </div>
+    </div>
+
+    <div class="document-card">
+      <h3>Declaración inicial del cliente</h3>
+      <p>“${esc(c.dialogue[0])}”</p>
+      <p>“${esc(c.dialogue[1])}”</p>
+    </div>
+
+    <div class="document-card">
+      <h3>Información del asunto</h3>
+      <p>${esc(c.story)}</p>
+      <p><b>Objetivo:</b> ${esc(c.objective)}</p>
+      <p><b>Dificultad:</b> ${"★".repeat(c.difficulty)}</p>
+    </div>
+
+    <div class="document-card">
+      <h3>Estado de la solicitud</h3>
+      <span class="pill ${accepted ? "green" : "yellow"}">
+        ${accepted ? "CLIENTE ACEPTADO" : "PENDIENTE DE DECISIÓN"}
+      </span>
+    </div>
+  `;
+
+  if (!accepted) {
+    setActions(`
+      <p class="action-description">
+        Estudia el asunto antes de decidir.
+        Aceptar al cliente creará un nuevo expediente.
+      </p>
+
+      <button class="action-button" onclick="acceptClient('${c.id}')">
+        ✓ Aceptar cliente
+      </button>
+
+      <button class="action-button" onclick="rejectClient('${c.id}')">
+        ✕ Rechazar cliente
+      </button>
+
+      <button class="action-button" onclick="backToClients()">
+        ← Volver a recepción
+      </button>
+    `);
+  } else {
+    setActions(`
+      <p class="action-description">
+        Este cliente ya tiene un expediente abierto.
+      </p>
+
+      <button class="action-button" onclick="openClientCase('${c.id}')">
+        📁 Abrir expediente
+      </button>
+
+      <button class="action-button" onclick="backToClients()">
+        ← Volver a recepción
+      </button>
+    `);
   }
-});
+}
 
-// EDIFICIOS DE LA CIUDAD
+window.acceptClient = id => {
+  emit("acceptClient", { clientId: id });
+};
 
-document.querySelectorAll('.building').forEach(b => {
-  b.onclick = () => visit(b.dataset.location);
-});
+window.rejectClient = id => {
+  emit("rejectClient", { clientId: id });
+};
 
-function visit(location) {
-  if (location === 'bufete') {
-    showView('city');
+window.backToClients = () => {
+  selectedClient = null;
+  renderClients();
+};
 
-    const waiting = currentCompany.clients.filter(
-      c => c.status === 'waiting'
-    );
+window.openClientCase = id => {
+  const c = company.cases.find(x => x.clientId === id);
 
-    if (waiting.length) {
-      openClient(waiting[0].id);
-    } else {
-      toast('La recepción está tranquila. Los clientes llegan automáticamente.');
-    }
-
+  if (!c) {
+    notify("No se ha encontrado el expediente.", "error");
     return;
   }
 
-  const info = {
-    juzgados: [
-      'Juzgados',
-      'Aquí se celebran las vistas. Abre un expediente y prepara el juicio cuando tengas pruebas.'
-    ],
+  section = "cases";
+  selectedCase = c.id;
 
-    comisaria: [
-      'Comisaría',
-      'Puedes buscar informes y declaraciones relacionados con tus expedientes.'
-    ],
+  updateFolderSelection();
+  renderCases();
+};
 
-    banco: [
-      'Banco',
-      'Consulta las finanzas de tu empresa y controla tus gastos.'
-    ],
+// CIUDAD
 
-    biblioteca: [
-      'Biblioteca',
-      'Investiga archivos, contratos y documentos de los casos activos.'
-    ],
+const locations = [
+  {
+    id: "courthouse",
+    name: "Juzgados",
+    icon: "🏛️",
+    description: "Lugar donde se celebran las vistas judiciales."
+  },
+  {
+    id: "police",
+    name: "Comisaría",
+    icon: "🚓",
+    description: "Consulta registros e informes policiales."
+  },
+  {
+    id: "library",
+    name: "Biblioteca jurídica",
+    icon: "📚",
+    description: "Archivos, leyes, contratos y documentación."
+  },
+  {
+    id: "business",
+    name: "Distrito empresarial",
+    icon: "🏢",
+    description: "Empresas, contactos y asuntos comerciales."
+  },
+  {
+    id: "hospital",
+    name: "Centro médico",
+    icon: "🏥",
+    description: "Informes y documentación médica."
+  },
+  {
+    id: "cityhall",
+    name: "Ayuntamiento",
+    icon: "🏛",
+    description: "Registros y documentación administrativa."
+  }
+];
 
-    distrito: [
-      'Distrito empresarial',
-      'Aquí encontrarás contactos y asuntos comerciales.'
-    ]
-  }[location];
+function renderCity() {
+  if (selectedLocation) {
+    const place = locations.find(x => x.id === selectedLocation);
 
-  if (!info) return;
+    $("workspace").innerHTML = `
+      <div class="document-card">
+        <h3>${place.icon} ${place.name}</h3>
+        <p>${place.description}</p>
+        <p class="small-muted">DISTRITO CENTRAL · CIUDAD DE JUSTICIA</p>
+      </div>
 
-  modal(`
-    <p class="eyebrow">CIUDAD DE JUSTICIA</p>
+      <div class="document-card">
+        <h3>Investigación</h3>
+        <p>
+          Selecciona un expediente activo antes de realizar
+          una investigación en esta ubicación.
+        </p>
+      </div>
+    `;
 
-    <h2>${info[0]}</h2>
+    setActions(`
+      <p class="action-description">
+        Lugar seleccionado: ${place.name}.
+      </p>
 
-    <p>${info[1]}</p>
+      <button class="action-button" onclick="chooseCaseForResearch()">
+        🔎 Investigar un expediente
+      </button>
 
-    <button class="primary"
-      onclick="closeModal();showView('${location === 'juzgados' ? 'cases' : location === 'banco' ? 'office' : 'cases'}')">
-      Abrir sección relacionada
+      <button class="action-button" onclick="selectedLocation=null;renderCity()">
+        ← Volver al mapa
+      </button>
+    `);
+
+    $("currentLocation").textContent = place.name.toUpperCase();
+    return;
+  }
+
+  $("workspace").innerHTML = `
+    <div class="document-card">
+      <h3>Mapa de la ciudad</h3>
+      <p>
+        Visita diferentes edificios para encontrar información
+        útil para tus expedientes.
+      </p>
+    </div>
+
+    <div class="city-grid">
+      ${locations.map(p => `
+        <button class="city-place" onclick="selectLocation('${p.id}')">
+          <span>${p.icon}</span>
+          <b>${p.name}</b>
+          <small>${p.description}</small>
+        </button>
+      `).join("")}
+    </div>
+  `;
+
+  $("currentLocation").textContent = "CIUDAD DE JUSTICIA";
+
+  setActions(`
+    <p class="action-description">
+      Selecciona un edificio para visitar la zona.
+    </p>
+  `);
+}
+
+window.selectLocation = id => {
+  selectedLocation = id;
+  renderCity();
+};
+
+window.chooseCaseForResearch = () => {
+  const active = company.cases.filter(c => c.status === "active");
+
+  if (!active.length) {
+    notify("No tienes expedientes activos.", "error");
+    return;
+  }
+
+  setActions(`
+    <p class="action-description">Selecciona el expediente que quieres investigar.</p>
+
+    ${active.map(c => `
+      <button class="action-button"
+        onclick="researchCase('${c.id}')">
+        ${esc(c.title)}
+      </button>
+    `).join("")}
+  `);
+};
+
+window.researchCase = id => {
+  emit("caseAction", {
+    caseId: id,
+    action: "investigate",
+    location: selectedLocation
+  });
+};
+
+// BUFETE
+
+function renderOffice() {
+  $("workspace").innerHTML = `
+    <div class="document-card">
+      <h3>Información de la empresa</h3>
+      <p><b>Nombre:</b> ${esc(company.name)}</p>
+      <p><b>Dinero:</b> ${money(company.money)}</p>
+      <p><b>Nivel:</b> ${company.officeLevel}</p>
+      <p><b>Capacidad:</b> ${company.capacity + 1} empleados</p>
+    </div>
+
+    <div class="document-card">
+      <h3>Resultados judiciales</h3>
+      <div class="document-meta">
+        <span class="pill green">Ganados: ${company.stats.won}</span>
+        <span class="pill red">Perdidos: ${company.stats.lost}</span>
+      </div>
+    </div>
+
+    <div class="document-card">
+      <h3>Gastos diarios</h3>
+      <p>
+        Nóminas: ${money(company.staff.reduce((n, s) => n + s.salary, 0))}
+      </p>
+      <p class="small-muted">
+        Los salarios se descuentan al finalizar cada jornada.
+      </p>
+    </div>
+  `;
+
+  setActions(`
+    <p class="action-description">
+      Administra las instalaciones y los recursos de tu bufete.
+    </p>
+
+    <button class="action-button" onclick="upgradeOffice()">
+      🏢 Mejorar instalaciones
+    </button>
+
+    <button class="action-button" onclick="showSection('staff')">
+      👔 Gestionar empleados
     </button>
   `);
 }
+
+window.upgradeOffice = () => {
+  emit("upgradeOffice");
+};
+
+// EMPLEADOS
+
+const candidates = [
+  ["Sofía Navarro", "Abogada", "Juicios", 3, 180],
+  ["Marcos León", "Investigador", "Investigación", 3, 155],
+  ["Eva Molina", "Asistente", "Organización", 2, 95],
+  ["Adrián Vega", "Abogado", "Negociación", 2, 130],
+  ["Paula Gil", "Abogada", "Mercantil", 4, 240],
+  ["Carla Núñez", "Investigadora", "Investigación", 4, 220]
+];
+
+function renderStaff() {
+  $("workspace").innerHTML = `
+    <div class="document-card">
+      <h3>Personal contratado</h3>
+
+      ${company.staff.map(s => `
+        <div class="staff-row">
+          <div>
+            <b>${esc(s.name)}</b>
+            <div class="small-muted">
+              ${esc(s.role)} · ${esc(s.specialty)}
+            </div>
+          </div>
+
+          <div>
+            <span class="pill">${"★".repeat(s.skill)}</span>
+            <b>${money(s.salary)}/día</b>
+          </div>
+        </div>
+      `).join("")}
+    </div>
+
+    <div class="document-card">
+      <h3>Candidatos disponibles</h3>
+
+      ${candidates.map(c => {
+        const hired = company.staff.some(s => s.name === c[0]);
+
+        return `
+          <div class="staff-row">
+            <div>
+              <b>${c[0]}</b>
+              <div class="small-muted">${c[1]} · ${c[2]}</div>
+            </div>
+
+            <div>
+              <span class="pill">${"★".repeat(c[3])}</span>
+              <b>${money(c[4])}/día</b>
+              <button class="select-document"
+                onclick="hire('${c[0]}')"
+                ${hired ? "disabled" : ""}>
+                ${hired ? "Contratado" : "Contratar"}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+
+  setActions(`
+    <p class="action-description">
+      Contrata especialistas para que te ayuden a investigar
+      y gestionar casos.
+    </p>
+
+    <button class="action-button" onclick="showSection('cases')">
+      📁 Consultar expedientes
+    </button>
+  `);
+}
+
+window.hire = name => {
+  emit("hireStaff", { staffId: name });
+};
+
+// EXPEDIENTES
+
+function renderCases() {
+  if (selectedCase) {
+    const c = company.cases.find(x => x.id === selectedCase);
+
+    if (c) {
+      renderCaseDetail(c);
+      return;
+    }
+  }
+
+  const cases = company.cases;
+
+  $("workspace").innerHTML = cases.length
+    ? cases.map(c => `
+      <div class="document-card">
+        <h3>${esc(c.title)}</h3>
+        <p>Cliente: ${esc(c.clientName)}</p>
+        <p>${esc(c.description)}</p>
+
+        <div class="document-meta">
+          <span class="pill">${esc(c.type)}</span>
+          <span class="pill">${"★".repeat(c.difficulty)}</span>
+          <span class="pill yellow">${money(c.fee)}</span>
+          <span class="pill ${c.status === "active" ? "green" : "red"}">
+            ${esc(c.status.toUpperCase())}
+          </span>
+        </div>
+
+        <button class="select-document"
+          onclick="selectCase('${c.id}')">
+          Abrir expediente →
+        </button>
+      </div>
+    `).join("")
+    : `
+      <div class="empty-state">
+        <span>📁</span>
+        Todavía no tienes expedientes.
+        Acepta un cliente para crear el primero.
+      </div>
+    `;
+
+  setActions(`
+    <p class="action-description">
+      Aquí se guardan todos los casos aceptados por tu bufete.
+    </p>
+
+    <button class="action-button" onclick="showSection('clients')">
+      ♟ Ir a clientes
+    </button>
+  `);
+}
+
+window.selectCase = id => {
+  selectedCase = id;
+  renderCases();
+};
+
+function renderCaseDetail(c) {
+  const found = c.evidence.filter(e => e.found).length;
+
+  $("workspace").innerHTML = `
+    <div class="document-card">
+      <span class="pill">${esc(c.type)}</span>
+      <h3>${esc(c.title)}</h3>
+      <p><b>Cliente:</b> ${esc(c.clientName)}</p>
+      <p>${esc(c.description)}</p>
+      <p><b>Historia:</b> ${esc(c.story)}</p>
+      <p><b>Objetivo jurídico:</b> ${esc(c.objective)}</p>
+    </div>
+
+    <div class="document-card">
+      <h3>Datos del expediente</h3>
+      <p>Dificultad: ${"★".repeat(c.difficulty)}</p>
+      <p>Fecha límite: día ${c.deadline}</p>
+      <p>Pruebas reunidas: ${found}/${c.evidence.length}</p>
+      <p>Entrevista: ${c.interviewed ? "Completada" : "Pendiente"}</p>
+      <p>Investigación: ${c.investigated ? "Completada" : "Pendiente"}</p>
+      <p>Interrogatorio: ${c.interrogated ? "Completado" : "Pendiente"}</p>
+      <p>Preparación: ${c.prepared ? "Lista" : "Pendiente"}</p>
+    </div>
+
+    <div class="document-card">
+      <h3>Pruebas y documentos</h3>
+
+      ${c.evidence.map(e => `
+        <div class="evidence-row ${e.found ? "found" : ""}">
+          <div>
+            <b>${esc(e.name)}</b>
+            <div class="small-muted">${esc(e.description)}</div>
+          </div>
+
+          <span>${e.found ? "✓" : "?"}</span>
+        </div>
+      `).join("")}
+    </div>
+
+    <div class="document-card">
+      <h3>Testigo principal</h3>
+      <p><b>${esc(c.witness.name)}</b> · ${esc(c.witness.role)}</p>
+      <p>Declaración: “${esc(c.witness.statement)}”</p>
+    </div>
+  `;
+
+  if (c.status === "active") {
+    setActions(`
+      <p class="action-description">
+        Acciones disponibles para este expediente.
+        Cada acción consume tiempo del día.
+      </p>
+
+      <button class="action-button"
+        onclick="caseAction('${c.id}','interview')"
+        ${c.interviewed ? "disabled" : ""}>
+        🗣 Entrevistar al cliente
+      </button>
+
+      <button class="action-button"
+        onclick="caseAction('${c.id}','investigate')"
+        ${c.investigated ? "disabled" : ""}>
+        🔎 Investigar
+      </button>
+
+      <button class="action-button"
+        onclick="caseAction('${c.id}','interrogate')"
+        ${c.interrogated ? "disabled" : ""}>
+        👤 Interrogar testigo
+      </button>
+
+      <button class="action-button"
+        onclick="caseAction('${c.id}','consult')">
+        📄 Consultar pruebas
+      </button>
+
+      <button class="action-button"
+        onclick="caseAction('${c.id}','prepare')"
+        ${c.prepared ? "disabled" : ""}>
+        ⚖ Preparar juicio
+      </button>
+
+      <button class="action-button"
+        onclick="startCourt('${c.id}')"
+        ${c.prepared && !c.trialStarted ? "" : "disabled"}>
+        🏛 Celebrar juicio
+      </button>
+
+      <button class="action-button"
+        onclick="assignLawyer('${c.id}')">
+        👔 Asignar empleado
+      </button>
+
+      <button class="action-button" onclick="selectedCase=null;renderCases()">
+        ← Volver a expedientes
+      </button>
+    `);
+  } else {
+    setActions(`
+      <p class="action-description">
+        ${esc(c.result || "Este expediente está cerrado.")}
+      </p>
+
+      <button class="action-button" onclick="selectedCase=null;renderCases()">
+        ← Volver a expedientes
+      </button>
+    `);
+  }
+}
+
+// ACCIONES DE CASO
+
+window.caseAction = (caseId, action) => {
+  emit("caseAction", { caseId, action });
+};
+
+window.assignLawyer = caseId => {
+  const options = company.staff.map(s => `
+    <button class="action-button"
+      onclick="assignTo('${caseId}','${s.id}')">
+      ${esc(s.name)} · ${esc(s.role)}
+    </button>
+  `).join("");
+
+  setActions(`
+    <p class="action-description">Selecciona el empleado que quieres asignar.</p>
+    ${options}
+    <button class="action-button" onclick="renderCases()">Cancelar</button>
+  `);
+};
+
+window.assignTo = (caseId, staffMemberId) => {
+  emit("assignStaff", { caseId, staffMemberId });
+};
+
+window.startCourt = caseId => {
+  const c = company.cases.find(x => x.id === caseId);
+
+  if (!c || !c.prepared) {
+    notify("Primero debes preparar el juicio.", "error");
+    return;
+  }
+
+  if (typeof window.startLawCourt !== "function") {
+    notify("No se ha podido cargar courtroom.js.", "error");
+    return;
+  }
+
+  emit("startTrial", { caseId });
+
+  window.startLawCourt(c, {
+    resolve: result => {
+      emit("resolveTrial", {
+        caseId,
+        argument: result
+      });
+    }
+  });
+};
+
+// ACCIONES DEL PANEL
+
+function setActions(html) {
+  $("actionPanel").innerHTML = html;
+}
+
+window.showSection = name => {
+  section = name;
+  selectedClient = null;
+  selectedCase = null;
+  selectedLocation = null;
+
+  updateFolderSelection();
+  renderSection();
+};
+
+function updateFolderSelection() {
+  document.querySelectorAll(".folder-tab").forEach(tab => {
+    tab.classList.toggle("selected", tab.dataset.section === section);
+  });
+}
+
+// INICIO
+
+$("closeModal").onclick = () => {
+  $("modal").classList.add("hidden");
+};
+
+socket.on("disconnect", () => {
+  notify("Se ha perdido la conexión con el servidor.", "error");
+});
