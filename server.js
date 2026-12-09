@@ -2,650 +2,628 @@
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
-const crypto = require("crypto");
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
+const PORT = process.env.PORT || 3000;
+
 app.use(express.static("public"));
 
-const PORT = process.env.PORT || 3000;
 const rooms = new Map();
 
-const CASE_TYPES = [
+const templates = [
   {
     type: "Civil",
     title: "El contrato desaparecido",
-    description: "Una pequeña empresa asegura que su socio ha incumplido un contrato y reclama una compensación.",
-    client: "Daniel Ortega",
-    profession: "Empresario",
-    age: 38,
-    story: "Daniel afirma que entregó un pedido completo, pero la otra parte niega haberlo recibido. Necesitas averiguar qué ocurrió realmente.",
-    facts: [
-      "El contrato se firmó hace tres semanas.",
-      "El pedido tenía que entregarse un lunes.",
-      "La otra empresa niega haber recibido la mercancía."
-    ],
+    description: "Un cliente afirma que una empresa ha incumplido un contrato firmado hace varios meses.",
+    story: "Daniel Martín asegura que entregó un proyecto completo, pero la empresa se niega a pagarle.",
+    objective: "Demostrar que el trabajo fue entregado y que existe una obligación de pago.",
+    difficulty: 2,
+    fee: 1800,
     evidence: [
-      { id: "contrato", name: "Copia del contrato", description: "El contrato establece que la entrega debía realizarse el lunes.", clue: "La fecha de entrega es importante." },
-      { id: "recibo", name: "Recibo de transporte", description: "El transportista registró una entrega el lunes a las 16:20.", clue: "Confirma que hubo una entrega." },
-      { id: "correo", name: "Correo electrónico", description: "El socio escribió: «Lo recibimos todo, hablaremos mañana».", clue: "Contradice la versión del socio." }
+      { name: "Contrato firmado", description: "Documento con las condiciones del acuerdo." },
+      { name: "Correo de entrega", description: "Mensaje que confirma la entrega del proyecto." },
+      { name: "Factura pendiente", description: "Factura emitida y todavía sin pagar." }
     ],
     witness: {
-      name: "Marcos Vidal",
-      role: "Transportista",
-      statement: "Entregué el pedido el lunes por la tarde. Una persona de la empresa firmó el recibo.",
-      contradiction: "No recibimos ningún pedido.",
-      correctEvidence: "recibo"
-    },
-    duration: 5,
-    reward: 1800
+      name: "Javier Ortega",
+      role: "Antiguo empleado",
+      statement: "Vi cómo Daniel entregó el proyecto a la empresa.",
+      correctEvidence: "Correo de entrega"
+    }
   },
   {
     type: "Laboral",
-    title: "El despido inesperado",
-    description: "Una trabajadora cree que su despido fue injustificado y quiere reclamar.",
-    client: "Lucía Romero",
-    profession: "Diseñadora",
-    age: 29,
-    story: "Lucía trabajó durante cuatro años en una empresa. Fue despedida después de una discusión con su supervisor. La empresa asegura que había faltado repetidamente.",
-    facts: [
-      "Lucía llevaba cuatro años trabajando allí.",
-      "El despido se comunicó por escrito.",
-      "La empresa menciona varias ausencias."
-    ],
+    title: "Despido inesperado",
+    description: "Una trabajadora sostiene que fue despedida sin una explicación válida.",
+    story: "Laura Sánchez trabajó durante años en una empresa y recibió una carta de despido inesperada.",
+    objective: "Aclarar las circunstancias del despido y comprobar la documentación.",
+    difficulty: 3,
+    fee: 2400,
     evidence: [
-      { id: "carta", name: "Carta de despido", description: "La carta indica que el motivo fueron ausencias injustificadas.", clue: "La empresa debe justificar sus acusaciones." },
-      { id: "registro", name: "Registro de asistencia", description: "El registro muestra que Lucía acudió a trabajar todos los días señalados.", clue: "Contradice el motivo del despido." },
-      { id: "mensaje", name: "Mensaje del supervisor", description: "El supervisor escribió que quería despedirla después de la discusión.", clue: "Puede revelar el verdadero motivo." }
+      { name: "Carta de despido", description: "Documento entregado a la trabajadora." },
+      { name: "Registro laboral", description: "Historial de horarios y jornadas." },
+      { name: "Conversaciones internas", description: "Mensajes entre responsables." }
     ],
     witness: {
-      name: "Elena Cruz",
+      name: "Marta Ruiz",
       role: "Compañera de trabajo",
-      statement: "Lucía estuvo trabajando todos los días que aparecen en la carta.",
-      contradiction: "Lucía faltó varias veces sin avisar.",
-      correctEvidence: "registro"
-    },
-    duration: 4,
-    reward: 1500
-  },
-  {
-    type: "Penal",
-    title: "La noche del museo",
-    description: "Un visitante ha sido acusado de dañar una obra de arte. Asegura que es inocente.",
-    client: "Álvaro Méndez",
-    profession: "Estudiante",
-    age: 24,
-    story: "Una escultura apareció dañada durante una exposición. Álvaro fue identificado cerca de la sala, pero afirma que no estuvo allí cuando ocurrió.",
-    facts: [
-      "El museo tenía cámaras de seguridad.",
-      "La exposición cerró a las 21:00.",
-      "Álvaro tenía una entrada válida."
-    ],
-    evidence: [
-      { id: "entrada", name: "Entrada del museo", description: "La entrada confirma que Álvaro visitó el museo aquella tarde.", clue: "Demuestra que estuvo en el museo, pero no que dañara la obra." },
-      { id: "camara", name: "Grabación de seguridad", description: "La grabación muestra que Álvaro salió antes del incidente.", clue: "Puede demostrar que no estaba en la sala." },
-      { id: "informe", name: "Informe de seguridad", description: "El informe sitúa el daño después del cierre de la exposición.", clue: "La hora del incidente es fundamental." }
-    ],
-    witness: {
-      name: "Sergio León",
-      role: "Guardia de seguridad",
-      statement: "Vi a Álvaro salir del museo antes de que se produjera el incidente.",
-      contradiction: "Álvaro seguía dentro del museo cuando ocurrió el daño.",
-      correctEvidence: "camara"
-    },
-    duration: 6,
-    reward: 2400
+      statement: "Laura siempre cumplía con sus obligaciones.",
+      correctEvidence: "Registro laboral"
+    }
   },
   {
     type: "Mercantil",
-    title: "La factura duplicada",
-    description: "Una empresa ha recibido dos facturas por un mismo servicio.",
-    client: "Marta Salas",
-    profession: "Directora comercial",
-    age: 42,
-    story: "Marta asegura que su empresa pagó una factura, pero el proveedor exige un segundo pago. Hay que revisar los documentos.",
-    facts: [
-      "El servicio se contrató una sola vez.",
-      "La primera factura fue pagada.",
-      "El proveedor exige un segundo pago."
-    ],
+    title: "La sociedad dividida",
+    description: "Dos socios discrepan sobre la propiedad de una parte de su empresa.",
+    story: "Un socio afirma que el otro modificó las condiciones de la sociedad sin su consentimiento.",
+    objective: "Determinar qué acuerdos fueron aceptados y cuáles no.",
+    difficulty: 3,
+    fee: 3200,
     evidence: [
-      { id: "factura", name: "Primera factura", description: "Documento original del servicio contratado.", clue: "Permite comparar los datos." },
-      { id: "pago", name: "Justificante bancario", description: "El banco confirma el pago de la primera factura.", clue: "Demuestra que ya se pagó." },
-      { id: "duplicado", name: "Segunda factura", description: "La segunda factura tiene el mismo número que la primera.", clue: "Hay una duplicación documental." }
+      { name: "Escritura de sociedad", description: "Documento original de constitución." },
+      { name: "Acta de reunión", description: "Registro de una reunión entre los socios." },
+      { name: "Registro de cambios", description: "Historial de modificaciones empresariales." }
     ],
     witness: {
-      name: "Pablo Ríos",
+      name: "Álvaro Campos",
       role: "Contable",
-      statement: "El sistema generó dos documentos con el mismo número de factura.",
-      contradiction: "La segunda factura corresponde a un servicio diferente.",
-      correctEvidence: "duplicado"
-    },
-    duration: 4,
-    reward: 1700
+      statement: "Los cambios fueron registrados después de la reunión.",
+      correctEvidence: "Registro de cambios"
+    }
+  },
+  {
+    type: "Penal",
+    title: "El almacén cerrado",
+    description: "Un trabajador ha sido acusado de sustraer material de un almacén.",
+    story: "El acusado sostiene que tenía autorización para retirar los objetos.",
+    objective: "Comprobar las autorizaciones y reconstruir los hechos.",
+    difficulty: 4,
+    fee: 4000,
+    evidence: [
+      { name: "Registro de acceso", description: "Historial de entradas al almacén." },
+      { name: "Autorización escrita", description: "Documento de permiso firmado." },
+      { name: "Inventario", description: "Listado de material de la empresa." }
+    ],
+    witness: {
+      name: "Pedro Salas",
+      role: "Encargado del almacén",
+      statement: "No recuerdo haber autorizado aquella retirada.",
+      correctEvidence: "Autorización escrita"
+    }
   }
 ];
 
-function id() {
-  return crypto.randomBytes(5).toString("hex");
-}
+let nextId = 1;
 
-function addActivity(room, message) {
-  room.activity.unshift({
-    id: id(),
-    message,
-    time: new Date().toLocaleTimeString("es-ES", {
-      hour: "2-digit",
-      minute: "2-digit"
-    })
-  });
-  room.activity = room.activity.slice(0, 30);
+function id() {
+  return String(nextId++);
 }
 
 function makeClient() {
-  const template = CASE_TYPES[Math.floor(Math.random() * CASE_TYPES.length)];
+  const t = templates[Math.floor(Math.random() * templates.length)];
+  const names = [
+    "Daniel Martín",
+    "Laura Sánchez",
+    "Javier Torres",
+    "Marta Ruiz",
+    "Carlos Vega",
+    "Lucía Romero",
+    "Álvaro Campos",
+    "Paula Medina"
+  ];
+
   return {
     id: id(),
-    name: template.client,
-    type: template.type,
-    title: template.title,
-    description: template.description,
-    profession: template.profession,
-    age: template.age,
-    estimatedHours: template.duration,
-    fee: template.reward,
-    template
+    name: names[Math.floor(Math.random() * names.length)],
+    age: 25 + Math.floor(Math.random() * 40),
+    type: t.type,
+    title: t.title,
+    description: t.description,
+    story: t.story,
+    objective: t.objective,
+    difficulty: t.difficulty,
+    fee: t.fee,
+    status: "waiting",
+    dialogue: [
+      t.story,
+      "Necesito que alguien estudie mi situación y me ayude a resolverla."
+    ],
+    template: t
   };
 }
 
-function makeRoom(name, mode) {
-  const room = {
-    id: id().toUpperCase().slice(0, 6),
-    mode: mode || "independent",
-    players: [],
-    company: {
-      name: name || "Bufete Legal",
-      money: 10000,
-      reputation: 0,
-      wins: 0,
-      losses: 0,
-      level: 1
-    },
-    clients: [],
-    cases: [],
-    employees: [],
-    activity: [],
+function makeCompany(name) {
+  return {
+    name: name || "Nuevo Bufete",
+    money: 5000,
+    reputation: 0,
     day: 1,
-    minutes: 0,
-    lastClientAt: Date.now()
+    minutes: 8 * 60,
+    staff: [
+      {
+        id: id(),
+        name: name || "Abogado principal",
+        role: "Abogado principal",
+        specialty: "General",
+        skill: 2,
+        salary: 0,
+        busy: false
+      }
+    ],
+    clients: [makeClient(), makeClient()],
+    cases: [],
+    log: [
+      { day: 1, message: "Se ha inaugurado el bufete." }
+    ],
+    stats: { won: 0, lost: 0 },
+    officeLevel: 1,
+    capacity: 3
   };
-
-  room.clients.push(makeClient());
-  room.clients.push(makeClient());
-  addActivity(room, "El bufete ha abierto sus puertas.");
-  return room;
 }
 
-function getRoom(socket) {
-  for (const room of rooms.values()) {
-    if (room.players.some(p => p.id === socket.id)) return room;
-  }
-  return null;
+function getCompany(room, socketId) {
+  if (room.mode === "shared") return room.companies.shared;
+  return room.companies[socketId] || null;
+}
+
+function publicCompany(company) {
+  return JSON.parse(JSON.stringify(company));
 }
 
 function publicState(room) {
+  const companies = {};
+
+  if (room.mode === "shared") {
+    companies.shared = publicCompany(room.companies.shared);
+  } else {
+    for (const p of room.players) {
+      if (room.companies[p.id]) {
+        companies[p.id] = publicCompany(room.companies[p.id]);
+      }
+    }
+  }
+
   return {
-    id: room.id,
+    code: room.code,
     mode: room.mode,
-    players: room.players.map(p => ({ name: p.name })),
-    company: room.company,
-    clients: room.clients.map(c => ({
-      id: c.id,
-      name: c.name,
-      type: c.type,
-      title: c.title,
-      description: c.description,
-      profession: c.profession,
-      age: c.age,
-      estimatedHours: c.estimatedHours,
-      fee: c.fee
-    })),
-    cases: room.cases,
-    employees: room.employees,
-    activity: room.activity,
-    day: room.day,
-    minutes: room.minutes,
-    remainingMinutes: 1440 - room.minutes
+    host: room.host,
+    players: room.players,
+    companies
   };
 }
 
-function emitRoom(room) {
-  io.to(room.id).emit("state", publicState(room));
+function updateRoom(room) {
+  io.to(room.code).emit("state", publicState(room));
 }
 
-function spendTime(room, minutes) {
-  if (room.minutes + minutes > 1440) return false;
-  room.minutes += minutes;
+function notice(socket, message, type = "success") {
+  socket.emit("notice", { message, type });
+}
+
+function addLog(company, message) {
+  company.log.unshift({
+    day: company.day,
+    message
+  });
+
+  company.log = company.log.slice(0, 40);
+}
+
+function spendTime(company, minutes) {
+  if (company.minutes + minutes > 24 * 60) {
+    return false;
+  }
+
+  company.minutes += minutes;
   return true;
 }
 
-function closeDay(room) {
-  room.day++;
-  room.minutes = 0;
+function clockTick(room) {
+  const companies = room.mode === "shared"
+    ? [room.companies.shared]
+    : Object.values(room.companies);
 
-  room.cases.forEach(c => {
-    if (c.status === "delegated" && c.delegatedDays > 0) {
-      c.delegatedDays--;
+  for (const company of companies) {
+    company.minutes++;
 
-      if (c.delegatedDays <= 0) {
-        c.status = "won";
-        c.result = "El abogado encargado ha resuelto el caso satisfactoriamente.";
-        room.company.money += c.reward;
-        room.company.reputation += 5;
-        room.company.wins++;
+    if (company.minutes >= 24 * 60) {
+      company.minutes = 0;
+      company.day++;
 
-        const lawyer = room.employees.find(e => e.name === c.lawyerName);
-        if (lawyer) lawyer.busy = false;
+      const salaries = company.staff.reduce(
+        (sum, s) => sum + (s.salary || 0),
+        0
+      );
 
-        addActivity(room, `El abogado ${c.lawyerName} ha ganado: ${c.title}.`);
+      company.money -= salaries;
+      addLog(company, `Comienza el día ${company.day}. Nóminas pagadas: ${salaries} €.`);
+
+      if (company.money < 0) company.money = 0;
+
+      if (company.clients.filter(c => c.status === "waiting").length < 5) {
+        company.clients.push(makeClient());
+        addLog(company, "Ha llegado un nuevo cliente a recepción.");
+      }
+
+      for (const c of company.cases) {
+        if (c.status === "active" && c.deadline < company.day) {
+          c.status = "expired";
+          c.result = "El plazo del caso ha terminado.";
+          addLog(company, `Ha vencido el plazo del expediente ${c.title}.`);
+        }
       }
     }
-  });
-
-  addActivity(room, `Ha comenzado el día ${room.day}.`);
-}
-
-function finishCase(room, c, won) {
-  c.status = won ? "won" : "lost";
-  c.result = won
-    ? "Has conseguido demostrar tu argumento y ganar el caso."
-    : "No has conseguido demostrar tu argumento. El caso se ha perdido.";
-
-  if (won) {
-    room.company.money += c.reward;
-    room.company.reputation += 8;
-    room.company.wins++;
-  } else {
-    room.company.reputation = Math.max(0, room.company.reputation - 3);
-    room.company.losses++;
   }
 
-  room.company.level = 1 + Math.floor(room.company.wins / 2);
-  addActivity(room, `${won ? "Caso ganado" : "Caso perdido"}: ${c.title}.`);
+  updateRoom(room);
 }
 
-function findCase(room, caseId) {
-  return room.cases.find(c => c.id === caseId);
+function findCase(company, caseId) {
+  return company.cases.find(c => c.id === caseId && c.status === "active");
 }
 
 io.on("connection", socket => {
   socket.on("createRoom", data => {
-    const room = makeRoom(data?.name, data?.mode);
-    rooms.set(room.id, room);
+    const code = Math.random().toString(36).substring(2, 7).toUpperCase();
 
-    room.players.push({
-      id: socket.id,
-      name: data?.playerName || "Abogado"
+    const room = {
+      code,
+      mode: data.mode === "independent" ? "independent" : "shared",
+      host: socket.id,
+      players: [{
+        id: socket.id,
+        name: String(data.name || "Abogado").slice(0, 18)
+      }],
+      companies: {}
+    };
+
+    if (room.mode === "shared") {
+      room.companies.shared = makeCompany(data.name);
+    } else {
+      room.companies[socket.id] = makeCompany(data.name);
+    }
+
+    rooms.set(code, room);
+    socket.join(code);
+    socket.data.roomCode = code;
+
+    socket.emit("joined", {
+      code,
+      mode: room.mode
     });
 
-    socket.join(room.id);
-    socket.emit("joined", { roomId: room.id });
-    emitRoom(room);
+    updateRoom(room);
   });
 
   socket.on("joinRoom", data => {
-    const room = rooms.get(String(data?.roomId || "").toUpperCase());
+    const code = String(data.code || "").toUpperCase();
+    const room = rooms.get(code);
 
     if (!room) {
-      socket.emit("errorMessage", "No existe esa sala.");
+      notice(socket, "No existe esa empresa.", "error");
       return;
     }
 
     if (room.players.length >= 6) {
-      socket.emit("errorMessage", "La sala está llena.");
+      notice(socket, "La sala está completa.", "error");
       return;
     }
 
     room.players.push({
       id: socket.id,
-      name: data?.playerName || "Abogado"
+      name: String(data.name || "Abogado").slice(0, 18)
     });
 
-    socket.join(room.id);
-    socket.emit("joined", { roomId: room.id });
-    addActivity(room, `${data?.playerName || "Un jugador"} se ha unido al bufete.`);
-    emitRoom(room);
+    if (room.mode === "independent") {
+      room.companies[socket.id] = makeCompany(data.name);
+    }
+
+    socket.join(code);
+    socket.data.roomCode = code;
+
+    socket.emit("joined", {
+      code,
+      mode: room.mode
+    });
+
+    updateRoom(room);
   });
 
-  socket.on("requestState", () => {
-    const room = getRoom(socket);
-    if (room) socket.emit("state", publicState(room));
-  });
-
-  socket.on("acceptClient", clientId => {
-    const room = getRoom(socket);
+  function withCompany(fn) {
+    const room = rooms.get(socket.data.roomCode);
     if (!room) return;
 
-    const client = room.clients.find(c => c.id === clientId);
-    if (!client) return;
+    const company = getCompany(room, socket.id);
+    if (!company) return;
 
-    const required = client.estimatedHours * 60;
+    fn(room, company);
+    updateRoom(room);
+  }
 
-    if (room.minutes + required > 1440) {
-      socket.emit("errorMessage", "No queda tiempo suficiente para aceptar este caso hoy.");
+  socket.on("acceptClient", data => withCompany((room, company) => {
+    const client = company.clients.find(c => c.id === data.clientId);
+
+    if (!client || client.status !== "waiting") return;
+
+    if (company.minutes >= 22 * 60) {
+      notice(socket, "No queda tiempo suficiente para atender un nuevo caso.", "error");
       return;
     }
 
-    room.clients = room.clients.filter(c => c.id !== clientId);
+    if (company.money < 0) return;
 
-    const c = client.template;
+    const t = client.template;
 
-    room.cases.unshift({
+    client.status = "accepted";
+
+    const newCase = {
       id: id(),
-      title: c.title,
-      type: c.type,
-      description: c.description,
-      story: c.story,
-      client: {
-        name: client.name,
-        age: client.age,
-        profession: client.profession
-      },
-      facts: [...c.facts],
-      evidence: [],
-      availableEvidence: c.evidence.map(e => ({ ...e })),
-      witness: { ...c.witness },
-      duration: c.duration,
-      timeSpent: 0,
-      reward: c.reward,
+      clientId: client.id,
+      clientName: client.name,
+      title: client.title,
+      type: client.type,
+      description: client.description,
+      story: client.story,
+      objective: client.objective,
+      difficulty: client.difficulty,
+      fee: client.fee,
       status: "active",
-      progress: 0,
+      deadline: company.day + 3,
+      evidence: t.evidence.map(e => ({
+        ...e,
+        found: false
+      })),
+      witness: { ...t.witness },
       interviewed: false,
       investigated: false,
-      witnessQuestioned: false,
+      interrogated: false,
       prepared: false,
-      trial: null,
+      trialStarted: false,
+      assigned: null,
       result: null
-    });
-
-    addActivity(room, `Nuevo expediente abierto: ${c.title}.`);
-    emitRoom(room);
-  });
-
-  socket.on("rejectClient", clientId => {
-    const room = getRoom(socket);
-    if (!room) return;
-
-    room.clients = room.clients.filter(c => c.id !== clientId);
-    addActivity(room, "Se ha rechazado una solicitud de cliente.");
-    emitRoom(room);
-  });
-
-  socket.on("caseAction", data => {
-    const room = getRoom(socket);
-    if (!room) return;
-
-    const c = findCase(room, data?.caseId);
-    if (!c || c.status !== "active") return;
-
-    const actions = {
-      interview: {
-        cost: 60,
-        run() {
-          c.interviewed = true;
-          c.progress += 15;
-          return "Has entrevistado al cliente. Te ha explicado los detalles y ha confirmado que está dispuesto a colaborar.";
-        }
-      },
-      investigate: {
-        cost: 120,
-        run() {
-          c.investigated = true;
-          c.progress += 25;
-
-          c.availableEvidence.forEach(e => {
-            if (!c.evidence.some(old => old.id === e.id)) {
-              c.evidence.push(e);
-            }
-          });
-
-          return "Has investigado el caso y encontrado nuevas pruebas. Revisa la carpeta de evidencias.";
-        }
-      },
-      witness: {
-        cost: 90,
-        run() {
-          c.witnessQuestioned = true;
-          c.progress += 15;
-          return `Has hablado con ${c.witness.name}, ${c.witness.role}. Declaración: «${c.witness.statement}»`;
-        }
-      },
-      prepare: {
-        cost: 60,
-        run() {
-          if (!c.interviewed || !c.investigated || !c.witnessQuestioned) {
-            return "Todavía no tienes suficiente información. Entrevista al cliente, investiga y habla con el testigo.";
-          }
-
-          c.prepared = true;
-          c.progress = Math.min(95, c.progress + 20);
-          return "Has preparado tu estrategia. Ya puedes acudir al juicio.";
-        }
-      }
     };
 
-    const action = actions[data?.action];
-    if (!action) return;
+    company.cases.push(newCase);
+    company.money += client.fee;
+    addLog(company, `Se ha aceptado el caso: ${client.title}.`);
+    spendTime(company, 30);
 
-    if (room.minutes + action.cost > 1440) {
-      socket.emit("errorMessage", "Se ha terminado el día. No tienes tiempo para realizar esta acción.");
-      return;
-    }
+    notice(socket, "Cliente aceptado. Se ha creado su expediente.");
+  }));
 
-    const message = action.run();
+  socket.on("rejectClient", data => withCompany((room, company) => {
+    const client = company.clients.find(c => c.id === data.clientId);
+    if (!client || client.status !== "waiting") return;
 
-    spendTime(room, action.cost);
-    c.timeSpent += action.cost;
+    client.status = "rejected";
+    addLog(company, `Se ha rechazado al cliente ${client.name}.`);
+    notice(socket, "Cliente rechazado.");
+  }));
 
-    addActivity(room, message);
-    socket.emit("actionMessage", message);
-    emitRoom(room);
-  });
-
-  socket.on("startTrial", caseId => {
-    const room = getRoom(socket);
-    if (!room) return;
-
-    const c = findCase(room, caseId);
-    if (!c || c.status !== "active") return;
-
-    if (!c.prepared) {
-      socket.emit("errorMessage", "Primero tienes que preparar el juicio.");
-      return;
-    }
-
-    if (room.minutes + 180 > 1440) {
-      socket.emit("errorMessage", "No queda tiempo suficiente para celebrar el juicio.");
-      return;
-    }
-
-    spendTime(room, 180);
-    c.timeSpent += 180;
-
-    c.trial = {
-      round: 0,
-      score: 0,
-      finished: false
-    };
-
-    c.status = "trial";
-    addActivity(room, `Ha comenzado el juicio de ${c.title}.`);
-    emitRoom(room);
-  });
-
-  socket.on("trialAnswer", data => {
-    const room = getRoom(socket);
-    if (!room) return;
-
-    const c = findCase(room, data?.caseId);
-
-    if (!c || c.status !== "trial" || !c.trial) return;
-    if (c.trial.finished) return;
-
-    const correct = data?.evidenceId === c.witness.correctEvidence;
-
-    c.trial.finished = true;
-
-    if (correct) {
-      c.trial.score = 1;
-      c.trial.message = "¡Correcto! La prueba contradice la declaración y demuestra que tu argumento tiene fundamento.";
-      finishCase(room, c, true);
-    } else {
-      c.trial.score = 0;
-      c.trial.message = "Esa prueba no demuestra la contradicción. El tribunal no ha aceptado tu argumento.";
-      finishCase(room, c, false);
-    }
-
-    emitRoom(room);
-  });
-
-  socket.on("delegateCase", data => {
-    const room = getRoom(socket);
-    if (!room) return;
-
-    const c = findCase(room, data?.caseId);
-    if (!c || c.status !== "active") return;
-
-    const lawyers = room.employees.filter(e => e.role === "Abogado");
-
-    if (lawyers.length === 0) {
-      socket.emit("errorMessage", "Necesitas contratar primero a un abogado.");
-      return;
-    }
-
-    const lawyer = lawyers.find(e => !e.busy);
-
-    if (!lawyer) {
-      socket.emit("errorMessage", "Todos tus abogados están ocupados.");
-      return;
-    }
-
-    lawyer.busy = true;
-    c.status = "delegated";
-    c.lawyerName = lawyer.name;
-    c.delegatedDays = Math.max(1, Math.ceil(c.duration / 8));
-
-    addActivity(room, `${lawyer.name} se ha encargado del expediente: ${c.title}.`);
-    emitRoom(room);
-  });
-
-  socket.on("hireEmployee", role => {
-    const room = getRoom(socket);
-    if (!room) return;
+  socket.on("caseAction", data => withCompany((room, company) => {
+    const c = findCase(company, data.caseId);
+    if (!c) return;
 
     const costs = {
-      "Abogado": 3500,
-      "Asistente": 1200,
-      "Recepcionista": 900,
-      "Contable": 1500
+      interview: 30,
+      investigate: 90,
+      interrogate: 60,
+      consult: 20,
+      prepare: 60
     };
 
-    const cost = costs[role];
+    const cost = costs[data.action];
     if (!cost) return;
 
-    if (role === "Abogado" && room.company.wins < 2) {
-      socket.emit("errorMessage", "Necesitas ganar al menos 2 casos para contratar a otro abogado.");
+    if (company.minutes + cost > 24 * 60) {
+      notice(socket, "No tienes tiempo suficiente para realizar esta acción hoy.", "error");
       return;
     }
 
-    if (room.company.money < cost) {
-      socket.emit("errorMessage", "No tienes suficiente dinero.");
+    if (data.action === "interview") {
+      if (c.interviewed) return notice(socket, "Ya has entrevistado al cliente.", "error");
+      c.interviewed = true;
+      addLog(company, `Entrevista completada: ${c.clientName}.`);
+    }
+
+    if (data.action === "investigate") {
+      if (c.investigated) return notice(socket, "Ya has realizado la investigación inicial.", "error");
+
+      c.investigated = true;
+      c.evidence[0].found = true;
+      addLog(company, `Se ha encontrado una prueba en ${c.title}.`);
+    }
+
+    if (data.action === "interrogate") {
+      if (c.interrogated) return notice(socket, "Ya has interrogado al testigo.", "error");
+
+      c.interrogated = true;
+      c.evidence[1].found = true;
+      addLog(company, `Se ha obtenido una declaración para ${c.title}.`);
+    }
+
+    if (data.action === "consult") {
+      const missing = c.evidence.find(e => !e.found);
+      if (!missing) return notice(socket, "Ya has consultado todas las pruebas disponibles.", "error");
+
+      missing.found = true;
+      addLog(company, `Se ha incorporado la prueba: ${missing.name}.`);
+    }
+
+    if (data.action === "prepare") {
+      if (c.prepared) return notice(socket, "El juicio ya está preparado.", "error");
+
+      if (!c.interviewed || !c.investigated || !c.interrogated) {
+        return notice(socket, "Antes debes entrevistar, investigar e interrogar.", "error");
+      }
+
+      c.prepared = true;
+      addLog(company, `El juicio de ${c.title} está preparado.`);
+    }
+
+    spendTime(company, cost);
+    notice(socket, "Acción completada.");
+  }));
+
+  socket.on("assignStaff", data => withCompany((room, company) => {
+    const c = findCase(company, data.caseId);
+    const staff = company.staff.find(s => s.id === data.staffMemberId);
+
+    if (!c || !staff) return;
+
+    if (staff.busy) {
+      notice(socket, "Ese empleado ya está ocupado.", "error");
       return;
     }
 
-    room.company.money -= cost;
+    c.assigned = staff.id;
+    addLog(company, `${staff.name} ha sido asignado a ${c.title}.`);
+  }));
 
-    const names = [
-      "Clara Torres",
-      "Mateo Ruiz",
-      "Sofía Martín",
-      "Hugo Navarro",
-      "Irene Vega",
-      "Lucas Gil"
-    ];
-
-    const employee = {
-      id: id(),
-      name: names[Math.floor(Math.random() * names.length)],
-      role,
-      busy: false,
-      salary: Math.round(cost * 0.08)
+  socket.on("hireStaff", data => withCompany((room, company) => {
+    const candidates = {
+      "Sofía Navarro": ["Abogada", "Juicios", 3, 180],
+      "Marcos León": ["Investigador", "Investigación", 3, 155],
+      "Eva Molina": ["Asistente", "Organización", 2, 95],
+      "Adrián Vega": ["Abogado", "Negociación", 2, 130],
+      "Paula Gil": ["Abogada", "Mercantil", 4, 240],
+      "Carla Núñez": ["Investigadora", "Investigación", 4, 220]
     };
 
-    room.employees.push(employee);
+    const candidate = candidates[data.staffId];
+    if (!candidate) return;
 
-    addActivity(room, `Has contratado a ${employee.name} como ${role}.`);
-    emitRoom(room);
-  });
+    if (company.staff.length >= company.capacity + 1) {
+      notice(socket, "No tienes espacio suficiente en el bufete.", "error");
+      return;
+    }
 
-  socket.on("nextDay", () => {
-    const room = getRoom(socket);
-    if (!room) return;
+    if (company.staff.some(s => s.name === data.staffId)) {
+      notice(socket, "Ya has contratado a esa persona.", "error");
+      return;
+    }
 
-    closeDay(room);
-    emitRoom(room);
-  });
+    const cost = candidate[3] * 2;
+
+    if (company.money < cost) {
+      notice(socket, "No tienes dinero suficiente.", "error");
+      return;
+    }
+
+    company.money -= cost;
+
+    company.staff.push({
+      id: id(),
+      name: data.staffId,
+      role: candidate[0],
+      specialty: candidate[1],
+      skill: candidate[2],
+      salary: candidate[3],
+      busy: false
+    });
+
+    addLog(company, `Se ha contratado a ${data.staffId}.`);
+    notice(socket, "Empleado contratado.");
+  }));
+
+  socket.on("upgradeOffice", () => withCompany((room, company) => {
+    const cost = company.officeLevel * 1800;
+
+    if (company.money < cost) {
+      notice(socket, "No tienes dinero suficiente.", "error");
+      return;
+    }
+
+    company.money -= cost;
+    company.officeLevel++;
+    company.capacity += 2;
+
+    addLog(company, `El bufete ha mejorado a nivel ${company.officeLevel}.`);
+  }));
+
+  socket.on("startTrial", data => withCompany((room, company) => {
+    const c = findCase(company, data.caseId);
+    if (!c) return;
+
+    if (!c.prepared) {
+      notice(socket, "Primero debes preparar el juicio.", "error");
+      return;
+    }
+
+    if (c.trialStarted) return;
+
+    c.trialStarted = true;
+    addLog(company, `Ha comenzado el juicio de ${c.title}.`);
+    updateRoom(room);
+  }));
+
+  socket.on("resolveTrial", data => withCompany((room, company) => {
+    const c = findCase(company, data.caseId);
+    if (!c || !c.trialStarted) return;
+
+    const correct = c.evidence.filter(e => e.found).length;
+    const required = c.difficulty >= 4 ? 3 : 2;
+    const won = correct >= required;
+
+    c.status = won ? "won" : "lost";
+    c.result = won
+      ? "La defensa ha conseguido demostrar su argumento."
+      : "La defensa no ha reunido pruebas suficientes.";
+
+    c.trialStarted = false;
+
+    if (won) {
+      company.stats.won++;
+      company.reputation += 10 + c.difficulty * 3;
+      company.money += Math.round(c.fee * 0.5);
+    } else {
+      company.stats.lost++;
+      company.reputation = Math.max(0, company.reputation - 5);
+    }
+
+    addLog(company, `${won ? "Victoria" : "Derrota"} judicial: ${c.title}.`);
+    notice(socket, won ? "¡Has ganado el juicio!" : "Has perdido el juicio.", won ? "success" : "error");
+  }));
+
+  socket.on("advanceDay", () => withCompany((room, company) => {
+    company.minutes = 24 * 60 - 1;
+    notice(socket, "Finalizando jornada...");
+  }));
 
   socket.on("disconnect", () => {
-    const room = getRoom(socket);
+    const code = socket.data.roomCode;
+    const room = rooms.get(code);
     if (!room) return;
 
     room.players = room.players.filter(p => p.id !== socket.id);
-    emitRoom(room);
+
+    if (room.mode === "independent") {
+      delete room.companies[socket.id];
+    }
 
     if (room.players.length === 0) {
-      rooms.delete(room.id);
+      rooms.delete(code);
+    } else {
+      if (room.host === socket.id) {
+        room.host = room.players[0].id;
+      }
+
+      updateRoom(room);
     }
   });
 });
 
-// Un segundo real equivale a un minuto de juego.
+// Un minuto de juego por segundo real.
+// Un día de 24 horas de juego dura 24 minutos reales.
 setInterval(() => {
   for (const room of rooms.values()) {
-    room.minutes++;
-
-    if (room.minutes >= 1440) {
-      closeDay(room);
-    }
-
-    if (
-      Date.now() - room.lastClientAt >= 60000 &&
-      room.clients.length < 5
-    ) {
-      room.clients.push(makeClient());
-      room.lastClientAt = Date.now();
-      addActivity(room, "Ha llegado una nueva solicitud de cliente.");
-    }
-
-    if (room.minutes === 1) {
-      const salaries = room.employees.reduce(
-        (sum, employee) => sum + employee.salary,
-        0
-      );
-
-      room.company.money -= salaries;
-
-      if (salaries > 0) {
-        addActivity(room, `Se han pagado ${salaries} créditos en salarios.`);
-      }
-    }
-
-    emitRoom(room);
+    clockTick(room);
   }
 }, 1000);
 
 server.listen(PORT, () => {
-  console.log(`LAW EMPIRE funcionando en el puerto ${PORT}`);
+  console.log(`LAW EMPIRE activo en el puerto ${PORT}`);
 });
